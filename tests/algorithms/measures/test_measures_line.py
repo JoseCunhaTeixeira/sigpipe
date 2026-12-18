@@ -3,7 +3,14 @@ an isolated outlier told from a change shared with one side, neighbours across a
 
 import numpy as np
 
-from sigpipe.algorithms.measures.line import Series, curve_series, neighbourhoods, spread
+from sigpipe.algorithms.measures.line import (
+    Series,
+    curve_series,
+    fit_side,
+    median_series,
+    neighbourhoods,
+    spread,
+)
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 
 
@@ -56,3 +63,19 @@ def test_a_curve_is_a_series_of_velocities_by_wavelength() -> None:
 
     np.testing.assert_allclose(series.coordinates, [4.0, 10.0, 30.0])
     np.testing.assert_allclose(series.values, [160.0, 200.0, 300.0])
+
+
+def test_a_grid_wavelength_held_by_several_windows_is_shared_once() -> None:
+    # The 10 % grid's wavelengths, each window's recomputed as v / f: the same wavelength one
+    # float step apart in two windows is one coordinate, the count shared never doubled by it.
+    grid_m = 1.1 ** np.arange(29)
+    side = [
+        _flat(float(i), 200.0, np.nextafter(grid_m, np.inf) if i % 2 else grid_m) for i in range(4)
+    ]
+    short = _flat(5.0, 200.0, np.nextafter(grid_m[10:12], -np.inf))
+
+    coordinates, _ = median_series(side)
+    fit = fit_side(short, side, max_misfit=0.1, min_shared_count=3, full_count=2)
+
+    assert coordinates.size == grid_m.size
+    assert fit.shared_count == 2 and not fit.compared

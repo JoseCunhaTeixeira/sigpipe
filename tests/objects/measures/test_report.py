@@ -182,3 +182,11 @@ def test_a_unit_without_its_report_or_written_after_it_is_not_reported(tmp_path:
     os.utime(unit, ns=(later, later))
 
     assert not reported(unit)
+
+
+def test_a_curve_s_check_asks_the_points_a_pick_keeps() -> None:
+    # The picker keeps MIN_POINT_COUNT points at least (finer where fewer): the check asks as many.
+    from sigpipe.objects.dispersion.picking import MIN_POINT_COUNT
+    from sigpipe.objects.measures.limits import CurveLimits
+
+    assert CurveLimits().min_point_count == MIN_POINT_COUNT

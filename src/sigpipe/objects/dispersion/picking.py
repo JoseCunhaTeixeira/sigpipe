@@ -38,6 +38,8 @@ ON_DATA_VELOCITY_FRACTION = 0.1
 # finest such fraction, which a narrow curve keeps its fewest points at.
 WAVELENGTH_STEP_FRACTION = 0.1
 FINEST_STEP_FRACTION = 0.01
+# The coarsest: each point at most twice the one before.
+COARSEST_STEP_FRACTION = 1.0
 # The fewest kept points a mode needs (Picking.min_point_count's default): a narrow curve is
 # resampled finer to keep them, a box's and a lasso's too.
 MIN_POINT_COUNT = 5
@@ -180,13 +182,14 @@ class Picking(Model):
     wavelength_step_fraction: Finite = Field(
         default=WAVELENGTH_STEP_FRACTION,
         ge=FINEST_STEP_FRACTION,
+        le=COARSEST_STEP_FRACTION,
         description="The kept points are resampled over wavelength, each this fraction longer "
         "than the one before (0.1: 10 %); a curve over a narrow band keeps more points with a "
         "finer one, and is resampled finer where it would keep fewer than min_point_count.",
     )
     guide_points: tuple[tuple[float, float], ...] | None = Field(
         default=None,
-        description="Points (frequency in Hz, velocity in m/s) the mode 0 corridor is centerd on, "
+        description="Points (frequency in Hz, velocity in m/s) the mode 0 corridor is centred on, "
         "instead of the lowest ridge, within their band: e.g. the neighbouring windows' median "
         "curve.",
     )

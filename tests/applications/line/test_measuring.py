@@ -273,7 +273,7 @@ def test_a_passive_windows_correlations_report_holds_its_selection(
         selection = load_selection(folder)
         assert selection is not None
         measures = (*expected.measures, *selection_measures(selection, LIMITS))
-        # The share of the segments kept says it is a fraction.
+        # The segments kept are measured as a fraction of all.
         assert {one.name: one.kind for one in selection_measures(selection, LIMITS)} == {
             "fk_segments": "number",
             "fk_kept": "fraction",

@@ -8,8 +8,8 @@ import numpy as np
 
 from sigpipe.algorithms.dispersion.picking.peaks import (
     brightest_peaks,
-    clean_picks,
     curve_from_picks,
+    replace_outliers,
     resample_runs,
 )
 from sigpipe.objects.dispersion.dispersion import (
@@ -104,7 +104,7 @@ def pick_box(
                 "frequencies, velocities, wavelengths or the modeled velocity margin."
             )
         picked_frequencies_hz = frequencies_hz[rows]
-        picked_velocities_m_per_s = clean_picks(picked_frequencies_hz, peaks)
+        picked_velocities_m_per_s = replace_outliers(picked_frequencies_hz, peaks)
         picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, box.mode)
         if not resample_over_wavelength:
             picked_curves.append(picked)

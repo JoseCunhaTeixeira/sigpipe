@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 from scipy.signal import find_peaks
 
+from sigpipe.algorithms.dispersion.picking.box import pick_box
+from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import noise_floor, shortest_picked_wavelength
 from sigpipe.algorithms.measures.curve import measure_curve, slide_of
@@ -20,7 +22,7 @@ from sigpipe.algorithms.measures.pick import half_widths, measure_pick, strong_b
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
-from sigpipe.objects.dispersion.picking import Picking
+from sigpipe.objects.dispersion.picking import Box, Picking
 from sigpipe.objects.measures.limits import CurveLimits, ImageLimits
 from sigpipe.objects.measures.report import Measure
 
@@ -33,8 +35,11 @@ VELOCITIES_M_PER_S = np.arange(10.0, 1_001.0, 1.0)
 FLOOR = 1 / math.sqrt(24)
 
 
-def _ridge(velocities_m_per_s: np.ndarray, height: float = 0.8, width: float = 0.05) -> np.ndarray:
-    """A ridge along `velocities_m_per_s`, of `height`, its spread `width` times its velocity."""
+def _ridge(
+    velocities_m_per_s: np.ndarray, height: float | np.ndarray = 0.8, width: float = 0.05
+) -> np.ndarray:
+    """A ridge along `velocities_m_per_s`, of `height` (one, or a column of one by frequency),
+    its spread `width` times its velocity."""
     centers_m_per_s = velocities_m_per_s[:, None]
     return height * np.exp(
         -0.5 * ((VELOCITIES_M_PER_S - centers_m_per_s) / (width * centers_m_per_s)) ** 2
@@ -361,28 +366,41 @@ def test_a_curve_is_measured_on_its_images_rows_within_its_band() -> None:
 
 
 def test_a_pick_as_made_is_measured_on_its_own_points() -> None:
-    # The tracker's points as picked, on the image's rows, with 5 Hz of them left out: the pick's
-    # measures read those points, not the rows of the gap its curve interpolates across; the
-    # curve's own measures read the curve.
+    # The tracker's points as picked (kept with its curve), on the image's rows, with 5 Hz of
+    # them left out: the pick's measures read those points, not the rows of the gap.
     image = _image(_ridge(MODE_0))
     curve = _mode_0(image)
-    picked = pick_modes(image, Picking(), resampled=False)
-    assert picked is not None
-    (points,) = picked.curves
-    kept = (points.frequencies_hz < 20) | (points.frequencies_hz > 25)
-    gapped = points.replace(
-        frequencies_hz=points.frequencies_hz[kept],
-        velocities_m_per_s=points.velocities_m_per_s[kept],
+    assert curve.picked_frequencies_hz is not None and curve.picked_velocities_m_per_s is not None
+    kept = (curve.picked_frequencies_hz < 20) | (curve.picked_frequencies_hz > 25)
+    gapped = curve.replace(
+        frequencies_hz=curve.picked_frequencies_hz[kept],
+        velocities_m_per_s=curve.picked_velocities_m_per_s[kept],
         velocity_stds_m_per_s=None,
     )
 
+    assert np.isin(gapped.frequencies_hz, FREQUENCIES_HZ).all()
     assert measure_pick(image, gapped).point_count == np.count_nonzero(kept)
-    report = measure_curve(image, curve, CurveLimits(), picked=gapped)
-    assert report.pick.point_count == np.count_nonzero(kept)
-    assert (
-        report.frequencies_hz is not None
-        and report.frequencies_hz.size == curve.frequencies_hz.size
+
+
+def test_a_lasso_curve_s_image_measures_leave_out_the_gap_between_its_runs() -> None:
+    # A ridge the image holds at 5-18 and 40-60 Hz only, one lasso along it: the curve has no
+    # point between its two runs, and its pick's measures read no row there.
+    held = ((FREQUENCIES_HZ <= 18) | (FREQUENCIES_HZ >= 40))[:, None]
+    image = _image(np.where(held, _ridge(MODE_0), 0.0))
+    upper = [(float(f), float(v) * 1.2) for f, v in zip(FREQUENCIES_HZ, MODE_0, strict=True)]
+    lower = [(float(f), float(v) * 0.8) for f, v in zip(FREQUENCIES_HZ, MODE_0, strict=True)]
+    curve = pick_lasso(image, upper + lower[::-1], 0)
+    assert not ((curve.frequencies_hz > 18) & (curve.frequencies_hz < 40)).any()
+
+    report = measure_curve(image, curve, CurveLimits())
+
+    assert report.pick.band_hz is not None
+    in_gap = (FREQUENCIES_HZ > 18.5) & (FREQUENCIES_HZ < 39.5)
+    within = (curve.frequencies_hz.min() <= FREQUENCIES_HZ) & (
+        curve.frequencies_hz.max() >= FREQUENCIES_HZ
     )
+    assert report.pick.point_count <= np.count_nonzero(within & ~in_gap)
+    assert report.pick.on_data_fraction == 1.0
 
 
 def test_the_nearest_shot_is_reported() -> None:
@@ -474,6 +492,33 @@ def _curve(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> Disper
         acquisition=ACQUISITION,
         position=ACQUISITION.mid_position_m,
     )
+
+
+def test_a_box_pick_stepping_onto_a_faster_ridge_is_a_jump_however_smoothed() -> None:
+    # A box over two ridges: a mode 60 % faster the brighter under 20 Hz, mode 0 above. The pick
+    # steps between two columns; smoothed and resampled, the curve spreads the step over its
+    # points, each step under the limit, but the jump is read on the picks as made.
+    faster = (FREQUENCIES_HZ < 20)[:, None]
+    image = _image(
+        _ridge(1.6 * MODE_0, np.where(faster, 0.8, 0.2))
+        + _ridge(MODE_0, np.where(faster, 0.2, 0.8))
+    )
+    picked = pick_box(
+        image,
+        [Box(mode=0, min_frequency_hz=8.0, max_frequency_hz=40.0)],
+        resample_over_wavelength=True,
+    )
+    assert picked is not None
+    (curve,) = picked.curves
+    in_order = curve.velocities_m_per_s[np.argsort(curve.frequencies_hz)]
+    limit = CurveLimits().max_jump
+    assert np.max(np.abs(np.diff(in_order)) / in_order[:-1]) < limit
+
+    jump = next(
+        one for one in measure_curve(image, curve, CurveLimits()).measures if one.name == "max_jump"
+    )
+
+    assert jump.value is not None and jump.value > limit and not jump.passed
 
 
 def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:
@@ -595,6 +640,18 @@ def test_a_curves_fractions_weigh_the_metres_of_wavelength_each_point_covers() -
 
     assert air_wave.value == pytest.approx(56 / 79, abs=ROUNDING)
     assert not air_wave.passed
+
+
+def test_the_metres_between_two_runs_of_a_pick_count_for_neither() -> None:
+    # A lasso's two runs on the 10 % grid, 5 to 6.655 m and 20 to 24.2 m (the long one on the air
+    # wave), nothing picked between them: each run's points cover their own metres, an end beside
+    # the gap as far out as in (2.2025 and 6.3 m), none of the 13.3 m gap.
+    wavelengths_m = np.array([24.2, 22.0, 20.0, 6.655, 6.05, 5.5, 5.0])
+    velocities_m_per_s = np.array([340.0, 340.0, 340.0, 200.0, 200.0, 200.0, 200.0])
+
+    air_wave = _measured(_curve_of(wavelengths_m, velocities_m_per_s))["air_wave_fraction"]
+
+    assert air_wave.value == pytest.approx(6.3 / (6.3 + 2.2025), abs=ROUNDING)
 
 
 def test_a_curve_picked_every_metre_has_its_fractions_counted_by_its_points() -> None:

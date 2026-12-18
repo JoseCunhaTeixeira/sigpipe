@@ -71,10 +71,9 @@ class PickModes(Step):
 
     step: Literal["PickModes"] = "PickModes"
     picking: Picking = Picking()
-    resampled: bool = True
 
     def __call__(self, item: DispersionImage) -> DispersionCurves | None:
-        return pick_modes(item, self.picking, self.resampled)
+        return pick_modes(item, self.picking)
 
     @override
     def run(

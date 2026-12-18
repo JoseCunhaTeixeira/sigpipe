@@ -23,7 +23,7 @@ import math
 
 import numpy as np
 
-from sigpipe.algorithms.dispersion.picking.peaks import prominences
+from sigpipe.algorithms.dispersion.picking.peaks import column_peaks, prominences
 from sigpipe.algorithms.dispersion.resolution import (
     max_resolvable_wavelength,
     noise_floor,
@@ -43,6 +43,9 @@ ON_ROW_MARGIN_FRACTION = 1e-3
 # the window's length (the window resolves the velocity about that well), up to
 # MAX_ON_DATA_VELOCITY_FRACTION of its velocity.
 RESOLVED_WAVELENGTH_FRACTION = 0.25
+# A step between two of a curve's points over this many times each step beside it is a gap in the
+# pick (between a lasso's runs, around a streak), not the curve's own spacing.
+GAP_STEP_FACTOR = 3.0
 MAX_ON_DATA_VELOCITY_FRACTION = 0.25
 # The local slope is fitted over this many neighbouring points.
 _SLOPE_POINTS = 7
@@ -110,7 +113,7 @@ def strong_band(
     a point that does both, of `min_point_count` points at least; the lowest of bands as wide.
     Where to pick when the whole curve fails them: a ridge weakening toward an end, a brighter
     one competing over part of it. None when no band holds, and on an image of group velocities,
-    which has no prominence (Hz). ValueError for a curve of another wave or velocity type than the
+    which has no prominence. ValueError for a curve of another wave or velocity type than the
     image's."""
     rows, frequencies_hz, velocities_m_per_s = pick_samples(image, curve)
     if image.velocity_type != "phase" or frequencies_hz.size < max(min_point_count, 2):
@@ -147,10 +150,11 @@ def pick_samples(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """`curve` sampled as a pick is, one point on each of the image's rows it covers (frequency 0
     left out: it has no wavelength), their rows, frequencies and velocities: a pick as made (its
-    points on the image's rows, as the tracker keeps them: pick_modes not resampled) at its own
-    points, the rows of its gaps left out; a curve resampled over wavelength at each row within
-    its band, interpolated there (its points crowd into the long wavelengths, where the ridge is
-    broadest). ValueError for a curve of another wave or velocity type than the image's."""
+    points on the image's rows) at its own points, the rows of its gaps left out; a curve
+    resampled over wavelength at each row within its band, interpolated there (its points crowd
+    into the long wavelengths, where the ridge is broadest), but inside a gap between two of its
+    points (gap_steps: between a box's or a lasso's runs, nothing picked there). ValueError for a
+    curve of another wave or velocity type than the image's."""
     of_one_kind("A curve and the image it is measured on", (image, curve))
     order = np.argsort(curve.frequencies_hz)
     curve_frequencies_hz = curve.frequencies_hz[order]
@@ -170,6 +174,14 @@ def pick_samples(
         & (grid_hz <= curve_frequencies_hz.max())
         & (grid_hz > 0)
     )
+    gaps = gap_steps(np.abs(np.diff(curve_velocities_m_per_s / curve_frequencies_hz)))
+    if gaps.any():
+        margin_hz = ON_ROW_MARGIN_FRACTION * step_hz
+        after_hz, before_hz = curve_frequencies_hz[:-1][gaps], curve_frequencies_hz[1:][gaps]
+        inside = (grid_hz[rows, None] > after_hz + margin_hz) & (
+            grid_hz[rows, None] < before_hz - margin_hz
+        )
+        rows = rows[~inside.any(axis=1)]
     frequencies_hz = grid_hz[rows]
     velocities_m_per_s = (
         np.interp(frequencies_hz, curve_frequencies_hz, curve_velocities_m_per_s)
@@ -177,6 +189,14 @@ def pick_samples(
         else np.empty(0)
     )
     return rows, frequencies_hz, velocities_m_per_s
+
+
+def gap_steps(steps: np.ndarray) -> np.ndarray:
+    """Which of a curve's `steps` between consecutive points (in frequency order; in wavelength,
+    m) are gaps in its pick: over GAP_STEP_FACTOR times each step beside it, never one of 2
+    points' lone step."""
+    beside = np.maximum(np.concatenate(([0.0], steps[:-1])), np.concatenate((steps[1:], [0.0])))
+    return (steps.size > 1) & (steps > GAP_STEP_FACTOR * beside)
 
 
 def _tolerances(
@@ -199,14 +219,8 @@ def _on_ridge_fraction(
     tolerances: np.ndarray,
 ) -> float:
     """The fraction of the points within their `tolerances` of a crest of their column
-    (`columns`: each point's, above the noise floor): an inner local maximum standing above it."""
-    inner = (
-        (columns[:, 1:-1] > 0)
-        & (columns[:, 1:-1] >= columns[:, :-2])
-        & (columns[:, 1:-1] > columns[:, 2:])
-    )
-    crests = np.zeros_like(columns, dtype=bool)
-    crests[:, 1:-1] = inner
+    (`columns`: each point's, above the noise floor): its peak (column_peaks) above 0."""
+    crests = column_peaks(columns) & (columns > 0)
     near = (
         np.abs(grid_velocities_m_per_s[None, :] - velocities_m_per_s[:, None])
         <= (tolerances * velocities_m_per_s)[:, None]

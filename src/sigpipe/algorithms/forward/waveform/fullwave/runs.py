@@ -20,7 +20,7 @@ every few time steps, unfiltered, and the steps' content past the record's Nyqui
 back into it. It is viscoelastic where the line has a quality factor (the settings'
 standard_linear_solid_count standard linear solids; Qμ the quality factor, Qκ it or the settings'
 bulk_quality_factor; the velocities those at Q_REFERENCE_FREQUENCY_HZ, the source's f0, about
-which the solids' band is centerd; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
+which the solids' band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
 or elastic where it has none (no attenuation: every Q NO_ATTENUATION_QUALITY_FACTOR, and a bulk
 quality factor refused). Its ground is SPECFEM2D's model by the point
 (MODEL = gll): the mesh's values at each GLL point and, viscoelastic, its Qκ and Qμ there, in the
@@ -45,7 +45,8 @@ SPECFEM2D's own at each dump); a run without frames writes its files as before t
 frames is kept with its dumps, as SPECFEM2D wrote them (beside its seismograms, by its key:
 <key>.frames.npz), and read back with them (simulate's on_frames); the frames kept are trimmed to
 MAX_KEPT_FRAMES_BYTES after each call, the least recently used first (their runs with them), never
-the call's own.
+the call's own, nor while another call reads the cache (each holds it shared from its first look
+until its last read: the last call to end trims).
 
 A run's key is the digest of every file it reads and of RUN_VERSION. It is run in a scratch
 folder of its own and kept under the cache (cache_folder), in the folder of the build that ran it
@@ -88,6 +89,7 @@ from sigpipe.objects.forward.modeling import (
 from sigpipe.objects.forward.wavelet import Wavelet, wavelet_at
 from sigpipe.objects.model import Model, replacing
 from sigpipe.objects.records.stream import MotionQuantity
+from sigpipe.running.locking import lock_file, unlock_file
 from sigpipe.running.tasks import POLL_INTERVAL_S, ProgressCallback, Stopped, check, threaded
 
 # The release the files are written for, and their own version: a change to either is a new key.
@@ -129,6 +131,8 @@ _TERMINATION_TIMEOUT_S = 5.0
 _SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
 # The most the runs kept keep of frames, together (bytes).
 MAX_KEPT_FRAMES_BYTES = 2 * 1_024**3
+# The lock each call holds on the runs kept, beside them in the cache.
+_LOCK_NAME = "runs.lock"
 # A kept run's frames, beside its seismograms (<key>.npy).
 _FRAMES_SUFFIX = ".frames.npz"
 # The points of a run's wavefield dumps (x and z, float32 each, a point after the other), and its
@@ -606,6 +610,35 @@ def simulate(
     runs going and begins no other (their folders removed), nor any frames' handing over:
     Stopped."""
     programs = find_programs()
+    lock_path = cache_folder() / _LOCK_NAME
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock:
+        lock_file(lock, shared=True)  # no call trims the cache while this one reads it
+        try:
+            seismograms, own = _simulated(runs, programs, workers, on_progress, stop, on_frames)
+        finally:
+            unlock_file(lock)
+        try:
+            lock_file(lock, wait=False)  # no other call reading it: this one the last
+        except BlockingIOError:
+            return seismograms
+        try:
+            _trim_kept_frames(own)
+        finally:
+            unlock_file(lock)
+    return seismograms
+
+
+def _simulated(
+    runs: Sequence[Run],
+    programs: Programs,
+    workers: int,
+    on_progress: ProgressCallback | None,
+    stop: threading.Event | None,
+    on_frames: Callable[[int, np.ndarray, np.ndarray], None] | None,
+) -> tuple[list[np.ndarray], set[Path]]:
+    """simulate's runs read or run, their frames handed over: their seismograms, and where their
+    frames are kept (the call's own)."""
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
     missing_runs = [
@@ -638,14 +671,13 @@ def simulate(
         )
     else:
         told(0, 0)  # every run read
-    _trim_kept_frames({_frames_path(path) for path in kept_paths.values()})
     seismograms = [-np.load(kept_paths[run.key]) for run in runs]
     if on_frames is not None:
         for index, run in enumerate(runs):
             if run.frame_steps:
                 check(stop)
                 on_frames(index, *_kept_frames(kept_paths[run.key]))
-    return seismograms
+    return seismograms, {_frames_path(path) for path in kept_paths.values()}
 
 
 def _on_gpu(run: Run, programs: Programs) -> bool:

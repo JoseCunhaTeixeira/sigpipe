@@ -195,8 +195,8 @@ class Choices(Model):
 
 
 def test_a_yaml_file_over_defaults_holds_only_the_keys_it_changes(tmp_path: Path) -> None:
-    # A file a person writes over a program's own (PAC's assistant choices over PACo's): a key
-    # it gives takes the default's place; a key left out, commented out included, the default's.
+    # A file a person writes over a program's own: a key it gives takes the default's place; a
+    # key left out, commented out included, the default's.
     defaults = Choices(counts=(5, 7), widening=1.5)
     path = tmp_path / "choices.yaml"
     path.write_text("# A person's own.\n#counts: [3]\nwidening: 2\n", encoding="utf-8")
@@ -206,3 +206,21 @@ def test_a_yaml_file_over_defaults_holds_only_the_keys_it_changes(tmp_path: Path
     path.write_text("widenning: 2\n", encoding="utf-8")
     with pytest.raises(ValueError, match=f"Invalid choices {re.escape(str(path))}:\n- widenning"):
         load_yaml(path, Choices, "choices", defaults=defaults)
+
+
+class Nested(Model):
+    choices: Choices
+    label: str
+
+
+def test_a_yaml_file_over_defaults_keeps_the_keys_a_nested_object_leaves_out(
+    tmp_path: Path,
+) -> None:
+    # A nested object given in part: its other keys the defaults', as at the top.
+    defaults = Nested(choices=Choices(counts=(5, 7), widening=1.5), label="usual")
+    path = tmp_path / "nested.yaml"
+    path.write_text("choices:\n  widening: 2\n", encoding="utf-8")
+
+    loaded = load_yaml(path, Nested, "nested", defaults=defaults)
+
+    assert loaded == defaults.replace(choices=defaults.choices.replace(widening=2.0))

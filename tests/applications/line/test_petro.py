@@ -70,7 +70,7 @@ def _window(
     frequencies_hz: np.ndarray = FREQUENCIES_HZ,
     velocity_type: VelocityType = "phase",
 ) -> str:
-    """A window centerd on `x` whose image, over `frequencies_hz` and of `velocity_type`, holds one
+    """A window centred on `x` whose image, over `frequencies_hz` and of `velocity_type`, holds one
     ridge, picked as mode 0."""
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=x - 6.0, y_m=0.0, z_m=0.0),

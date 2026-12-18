@@ -1024,6 +1024,31 @@ def test_the_frames_kept_are_trimmed_least_recently_used_first_never_a_calls_own
     assert _kept_files(cache_folder) == {f"{second.key}.npy", f"{second.key}.frames.npz"}
 
 
+def test_a_call_reading_the_cache_keeps_its_runs_from_another_calls_trim(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # While a call hands its frames over, another ends past the budget: the first call's runs
+    # stay until it has read them all, the last call to end trimming the cache.
+    _dumping(tmp_path / "bin", monkeypatch, tmp_path / "ran.log")
+    first, second, other = (_run(frames=FRAMES, quality_factor=q) for q in (30.0, 31.0, 32.0))
+    runs.simulate([first, second])
+    (first_frames,) = (cache_folder / "runs").rglob(f"{first.key}.frames.npz")
+    monkeypatch.setattr(runs, "MAX_KEPT_FRAMES_BYTES", first_frames.stat().st_size // 2)
+    handed: list[int] = []
+
+    def meanwhile(index: int, _points_m: np.ndarray, _frames: np.ndarray) -> None:
+        handed.append(index)
+        if index == 0:
+            runs.simulate([other])
+
+    runs.simulate([first, second], on_frames=meanwhile)
+
+    assert handed == [0, 1]
+    assert _kept_files(cache_folder) == {
+        f"{run.key}{suffix}" for run in (first, second) for suffix in (".npy", ".frames.npz")
+    }
+
+
 def test_a_run_that_grows_at_its_end_is_refused(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

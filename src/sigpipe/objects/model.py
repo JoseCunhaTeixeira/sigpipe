@@ -4,7 +4,7 @@
 file written whole or not at all (`write_atomic`), and an object's YAML, a file a person writes
 (`save_yaml`, `load_yaml`, each problem explained, over defaults where given).
 
-The floats' rule (the SDK design's Floats): an object's field says its type, the one place a type
+The floats' rule: an object's field says its type, the one place a type
 is written. Float32Array for the values sampled in time or on a grid (a record's amplitudes, an
 image's energies, a beam's powers); every other float field float64, whatever it is given or its
 file holds (Float64Array, or Array, whose floats are float64)."""
@@ -230,7 +230,8 @@ def save_yaml(item: Model, path: Path) -> None:
 
 def load_yaml[M: Model](path: Path, kind: type[M], what: str, *, defaults: M | None = None) -> M:
     """The `kind` written in `path` as YAML, `what` it is naming it; each key the file leaves out
-    (commented out, say) `defaults`' where given, a file of no key `defaults` itself. ValueError
+    (commented out, say), a nested object's too, `defaults`' where given, a file of no key
+    `defaults` itself. ValueError
     where it is not YAML, or where it is not one: a line a problem, at the key it is, saying what
     to write instead."""
     try:
@@ -238,12 +239,20 @@ def load_yaml[M: Model](path: Path, kind: type[M], what: str, *, defaults: M | N
     except yaml.YAMLError as error:
         raise ValueError(f"Invalid {what} {path}. It is not YAML ({error}).") from None
     if defaults is not None and isinstance(values, dict | None):
-        values = defaults.model_dump() | (values or {})
+        values = _over(defaults.model_dump(), values or {})
     try:
         return kind.model_validate(values)
     except ValidationError as error:
         problems = "\n".join(f"- {line}" for line in explain_errors(error, kind))
         raise ValueError(f"Invalid {what} {path}:\n{problems}") from None
+
+
+def _over(defaults: object, values: object) -> object:
+    """`values` over `defaults` (a model's dump): two dicts key by key, down to their leaves; any
+    other value `values`' own."""
+    if isinstance(defaults, dict) and isinstance(values, dict):
+        return defaults | {key: _over(defaults.get(key), value) for key, value in values.items()}
+    return values
 
 
 def _equal(one: object, other: object) -> bool:

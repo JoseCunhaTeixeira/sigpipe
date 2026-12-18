@@ -701,7 +701,7 @@ def plot_inversion_window(
         axes.grid(color=GRID_COLOR, linewidth=0.5)
         axes.set_axisbelow(True)
     figure.subplots_adjust(left=0.08, right=0.98, top=0.93, bottom=0.3)
-    # Each legend centerd under its plots: the curve's; the profile's, a column each: the profile,
+    # Each legend centred under its plots: the curve's; the profile's, a column each: the profile,
     # its uncertainty and interfaces, the other medians, the best models.
     under = fit_axes.get_position().y0 - 0.12
     fit_axes.legend(

@@ -82,7 +82,7 @@
         "name": "curve_points",
         "kind": "number",
         "value": 30.0,
-        "threshold": 4.0,
+        "threshold": 5.0,
         "bound": "min",
         "passed": true,
         "unit": "",
@@ -103,13 +103,13 @@
       {
         "name": "max_jump",
         "kind": "fraction",
-        "value": 0.072,
+        "value": 0.087,
         "threshold": 0.3,
         "bound": "max",
         "passed": true,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 30 points: each step to the next in frequency, and each slide onto a faster mode"
+        "over": "the curve's 30 points: each step to the next in frequency of the 108 points it was picked from, and each slide onto a faster mode"
       },
       {
         "name": "air_wave_fraction",
@@ -269,7 +269,7 @@
     "aliased_fraction": 0.05821483596794264,
     "beyond_reach_fraction": 0.18028802818728942,
     "wavelength_ratio": 15.863092971714952,
-    "largest_jump": 0.07242925747258426,
+    "largest_jump": 0.0865027825071397,
     "air_wave_fraction": 0.08804764167286229,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.16324863429711384
@@ -357,7 +357,7 @@
         "name": "curve_points",
         "kind": "number",
         "value": 21.0,
-        "threshold": 4.0,
+        "threshold": 5.0,
         "bound": "min",
         "passed": true,
         "unit": "",
@@ -378,13 +378,13 @@
       {
         "name": "max_jump",
         "kind": "fraction",
-        "value": 0.07,
+        "value": 0.064,
         "threshold": 0.3,
         "bound": "max",
         "passed": true,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 21 points: each step to the next in frequency, and each slide onto a faster mode"
+        "over": "the curve's 21 points: each step to the next in frequency of the 100 points it was picked from, and each slide onto a faster mode"
       },
       {
         "name": "air_wave_fraction",
@@ -517,7 +517,7 @@
     "aliased_fraction": 0.14961283151981328,
     "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 6.727499949325611,
-    "largest_jump": 0.06996067757653225,
+    "largest_jump": 0.06432204100587668,
     "air_wave_fraction": 0.0,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.10240596725173721
@@ -605,7 +605,7 @@
         "name": "curve_points",
         "kind": "number",
         "value": 13.0,
-        "threshold": 4.0,
+        "threshold": 5.0,
         "bound": "min",
         "passed": true,
         "unit": "",
@@ -632,7 +632,7 @@
         "passed": true,
         "unit": "",
         "of": "curve",
-        "over": "the curve's 13 points: each step to the next in frequency, and each slide onto a faster mode"
+        "over": "the curve's 13 points: each step to the next in frequency of the 88 points it was picked from, and each slide onto a faster mode"
       },
       {
         "name": "air_wave_fraction",

@@ -17,8 +17,8 @@ def pick_lasso(
     """The curve of `mode` picked on `image` inside `lasso_vertices`, its (frequency, velocity)
     vertices, closed as drawn: at each frequency, the velocity of the brightest peak of the
     image's column inside it (brightest_peaks), none where the lasso's edge cuts a ridge still
-    rising there; the curve cleaned (outliers replaced, then smoothed: clean_picks) and
-    resampled over wavelength run by run (resample_runs: nothing made up across a gap in the
+    rising there; their outliers replaced (replace_outliers), the curve smoothed through them,
+    which it keeps (curve_from_picks), and resampled over wavelength run by run (resample_runs: nothing made up across a gap in the
     picks; a narrow curve finer, to keep MIN_POINT_COUNT points), its points kept inside the
     lasso. ValueError where fewer than MIN_POINT_COUNT stay, as a mode the tracker picks."""
     if len(lasso_vertices) < 3:

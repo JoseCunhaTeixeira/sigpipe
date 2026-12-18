@@ -372,7 +372,7 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
         position=None,
     )
 
-    resampled = resample_wavelength(curve, step_fraction=0.05, along=True)
+    resampled = resample_wavelength(curve, step_fraction=0.05)
 
     np.testing.assert_allclose(
         resampled.velocities_m_per_s, course(resampled.frequencies_hz.astype(float)), rtol=0.01
@@ -380,13 +380,6 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
     # 1.05^54 m (13.95 m) met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
     wavelengths_m = resampled.velocities_m_per_s / resampled.frequencies_hz
     assert np.count_nonzero(np.isclose(wavelengths_m, 1.05**54, atol=1e-3)) == 3
-    # Not along it (the tracker's resampling): one point a
-    # wavelength, as before.
-    sorted_once = resample_wavelength(curve, step_fraction=0.05)
-    assert (
-        np.unique(np.round(sorted_once.velocities_m_per_s / sorted_once.frequencies_hz, 6)).size
-        == sorted_once.frequencies_hz.size
-    )
 
 
 # Two wavelengths of the 10 % grid, the next a step longer.
@@ -421,17 +414,15 @@ def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
         position=None,
     )
 
-    resampled = resample_wavelength(curve, step_fraction=0.1, along=True)
+    resampled = resample_wavelength(curve, step_fraction=0.1)
 
     np.testing.assert_allclose(
         resampled.wavelengths_m, [GRID_12_M, GRID_13_M, GRID_12_M], rtol=1e-6
     )
 
 
-def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_with_its_velocity() -> (
-    None
-):
-    # 1.1^14 m at 16 Hz and again at 32 Hz, the curve's shortest wavelength, on the 10 % grid
+def test_a_wavelength_held_at_the_curve_s_end_is_met_once_with_its_uncertainty() -> None:
+    # 1.1^14 m at 16 Hz and held to 32 Hz, the curve's shortest wavelength, on the 10 % grid
     # (frequencies by powers of 2: each point's wavelength exactly its grid's).
     frequencies_hz = np.array([4.0, 8.0, 16.0, 32.0])
     curve = DispersionCurve(
@@ -447,16 +438,16 @@ def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_wi
 
     resampled = resample_wavelength(curve, step_fraction=0.1)
 
-    # At 1.1^14 m the velocity and its uncertainty both the 32 Hz point's, none undefined; between
-    # the points, linear in wavelength.
+    # Met once, where the curve reaches it (16 Hz), its velocity and uncertainty that point's;
+    # between the points, linear in wavelength.
     grid_m = 1.1 ** np.arange(20.0, 13.0, -1.0)
     np.testing.assert_allclose(resampled.wavelengths_m, grid_m)
     assert resampled.velocity_stds_m_per_s is not None
     np.testing.assert_allclose(
         resampled.velocity_stds_m_per_s,
-        np.interp(grid_m, [1.1**14, 1.1**16, 1.1**20], [6.0, 12.0, 20.0]),
+        np.interp(grid_m, [1.1**14, 1.1**16, 1.1**20], [8.0, 12.0, 20.0]),
     )
-    assert resampled.frequencies_hz[-1] == pytest.approx(32.0)
+    assert resampled.frequencies_hz[-1] == pytest.approx(16.0)
 
 
 def _flat(min_wavelength_m: float, max_wavelength_m: float) -> DispersionCurve:
@@ -490,6 +481,17 @@ def test_every_window_s_points_share_the_wavelength_grid() -> None:
     assert shared_m
     for wavelength_m in shared_m:
         assert np.min(np.abs(far.wavelengths_m - wavelength_m)) <= GRID_MARGIN * wavelength_m
+
+
+def test_a_narrow_curve_s_finer_grid_holds_the_wavelength_grid_s_own() -> None:
+    # 10 to 12.5 m holds two wavelengths of the 10 % grid, too few: resampled finer, its points
+    # are those two and others between, never beside them.
+    narrow = resample_wavelength(_flat(10.0, 12.5), min_point_count=5)
+    grid_m = [one for one in 1.1 ** np.arange(20, 30) if 10.0 <= one <= 12.5]
+
+    assert narrow.wavelengths_m.size >= 5 and len(grid_m) == 2
+    for wavelength_m in grid_m:
+        assert np.min(np.abs(narrow.wavelengths_m - wavelength_m)) <= GRID_MARGIN * wavelength_m
 
 
 def test_a_box_keeping_fewer_than_the_fewest_points_is_refused() -> None:
@@ -556,7 +558,7 @@ def test_a_steep_step_between_two_picks_is_resampled_one_way() -> None:
     curve = _picked(frequencies_hz, velocities_m_per_s)
 
     for resampled in (
-        resample_wavelength(curve, along=True, min_point_count=5),
+        resample_wavelength(curve, min_point_count=5),
         resample_runs(curve, np.arange(frequencies_hz.size), min_point_count=5),
     ):
         by_frequency = np.argsort(resampled.frequencies_hz)
@@ -568,7 +570,8 @@ def test_a_steep_step_between_two_picks_is_resampled_one_way() -> None:
 def test_a_pick_in_short_pieces_keeps_the_fewest_points_on_the_grid() -> None:
     # Two pieces of two picks, far apart (rows 10, 11 and 30, 31 of a 0.5 Hz image): wavelengths
     # 40.0, 36.18 m and 8.667, 8.355 m, which the 10 % grid meets once between them. Resampled
-    # finer, 5 points at least, every one on the grid.
+    # finer, 5 points at least, every one on a grid holding the 10 % grid's (its steps divided
+    # evenly).
     curve = _picked(np.array([5.0, 5.5, 15.0, 15.5]), np.array([200.0, 199.0, 130.0, 129.5]))
 
     resampled = resample_runs(
@@ -578,7 +581,7 @@ def test_a_pick_in_short_pieces_keeps_the_fewest_points_on_the_grid() -> None:
     assert resampled.frequencies_hz.size >= 5
     on_a_grid = [
         fraction
-        for fraction in np.arange(10, 0, -1) * FINEST_STEP_FRACTION
+        for fraction in np.expm1(np.log1p(0.1) / np.arange(1, 10))
         if np.allclose(
             np.log(resampled.wavelengths_m) / np.log1p(fraction),
             np.round(np.log(resampled.wavelengths_m) / np.log1p(fraction)),
@@ -668,3 +671,50 @@ def test_a_pick_stands_where_its_image_does_under_its_receivers(image: Dispersio
     picked = pick_box(unplaced, [Box(mode=0)])
     assert picked is not None
     assert (picked.curves[0].position, picked.curves[0].acquisition) == (None, None)
+
+
+def test_a_step_fraction_is_bounded_and_one_under_the_finest_kept() -> None:
+    # A point at most twice the one before; a code user's grid finer than the finest is theirs,
+    # never made coarser where it holds too few points.
+    with pytest.raises(ValidationError, match="wavelength_step_fraction"):
+        Picking(wavelength_step_fraction=5.0)
+    curve = _picked(np.array([20.0, 20.4]), np.array([200.0, 210.0]))
+
+    resampled = resample_wavelength(curve, step_fraction=0.005, min_point_count=10_000)
+
+    steps = np.diff(np.log(np.sort(resampled.wavelengths_m)))
+    assert steps == pytest.approx(np.log(1.005))
+
+
+def test_a_flat_top_is_one_peak_at_its_middle_for_every_reader() -> None:
+    # A column rising to three level cells and falling: one peak, the middle one (column_peaks),
+    # for the tracker's peaks, the search for a slower ridge under a pick and a pick's crest
+    # alike; a level column has none.
+    from sigpipe.algorithms.dispersion.picking.peaks import column_peaks
+    from sigpipe.algorithms.dispersion.picking.tracking import chains, modes
+    from sigpipe.algorithms.measures import pick
+
+    values = np.array([[0.0, 1.0, 3.0, 3.0, 3.0, 1.0], [2.0, 2.0, 2.0, 2.0, 2.0, 2.0]])
+    velocities_m_per_s = np.arange(100.0, 700.0, 100.0)
+    assert np.flatnonzero(column_peaks(values)[0]).tolist() == [3]
+    assert not column_peaks(values)[1].any()
+
+    found = chains.peaks(
+        values,
+        velocities_m_per_s,
+        np.array([10.0, 11.0]),
+        np.zeros(2, int),
+        np.full(2, 5),
+        0.0,
+        0.0,
+    )
+    on_crest = pick._on_ridge_fraction(  # pyright: ignore[reportPrivateUsage]
+        values[:1], velocities_m_per_s, np.array([400.0]), np.zeros(1)
+    )
+    slower = modes._slower_below(  # pyright: ignore[reportPrivateUsage]
+        values, velocities_m_per_s, np.array([5, 5]), 0.5
+    )
+
+    assert found.cells.tolist() == [3] and found.velocities_m_per_s.tolist() == [400.0]
+    assert on_crest == 1.0
+    assert slower.tolist() == [True, False]

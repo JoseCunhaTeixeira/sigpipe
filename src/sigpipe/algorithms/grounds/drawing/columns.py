@@ -355,7 +355,7 @@ def _soil_profile(
                 f"soil {_named(drawing, under)}. Soils must lie on top, elastic below."
             )
         thickness_m = bottoms_m[stretch] - float(tops_m[stretch])
-        if stack and stack[-1] == soil:
+        if stack and _alike(stack[-1].model_dump(mode="json"), soil.model_dump(mode="json")):
             thicknesses_m[-1] += thickness_m
         else:
             stack.append(soil)

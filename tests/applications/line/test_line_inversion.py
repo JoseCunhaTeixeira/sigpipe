@@ -44,7 +44,7 @@ OLDER = "an older inversion's models"
 
 
 def _window(run_folder: Path, x: float, mode: int = 0) -> str:
-    """A window centerd on `x` whose image holds one ridge, picked as mode `mode`, an older
+    """A window centred on `x` whose image holds one ridge, picked as mode `mode`, an older
     inversion's result beside it."""
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=x - 6.0, y_m=0.0, z_m=0.0),

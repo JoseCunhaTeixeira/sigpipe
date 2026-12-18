@@ -77,7 +77,9 @@ class DispersionCurve(Model):
     frequencies (Hz), phase velocities or group velocities as `velocity_type` says, and their
     spread when known (m/s, one a frequency), under `acquisition` (None: picked under no known
     receivers, or modeled), at `position`, the place it describes (its image's, its column's;
-    None: not known)."""
+    None: not known). A picked curve keeps the points it was made from (`picked_frequencies_hz`,
+    `picked_velocities_m_per_s`: each column's peak, its outliers replaced, before the curve was
+    smoothed and resampled; None where not known: modeled, inverted, or saved before)."""
 
     frequencies_hz: Float64Array
     velocities_m_per_s: Float64Array
@@ -87,6 +89,8 @@ class DispersionCurve(Model):
     mode: int = Field(ge=0)
     acquisition: AnyAcquisition | None
     position: Coordinate | None
+    picked_frequencies_hz: Float64Array | None = None
+    picked_velocities_m_per_s: Float64Array | None = None
 
     @model_validator(mode="after")
     def _a_value_a_frequency(self) -> Self:
@@ -102,6 +106,19 @@ class DispersionCurve(Model):
             raise ValueError(
                 f"velocity_stds_m_per_s has {len(self.velocity_stds_m_per_s)} values for {frequency_count} "
                 "frequencies"
+            )
+        if (self.picked_frequencies_hz is None) != (self.picked_velocities_m_per_s is None):
+            raise ValueError(
+                "picked_frequencies_hz and picked_velocities_m_per_s go together: both or neither"
+            )
+        if (
+            self.picked_frequencies_hz is not None
+            and self.picked_velocities_m_per_s is not None
+            and len(self.picked_velocities_m_per_s) != len(self.picked_frequencies_hz)
+        ):
+            raise ValueError(
+                f"picked_velocities_m_per_s has {len(self.picked_velocities_m_per_s)} values "
+                f"for {len(self.picked_frequencies_hz)} picked frequencies"
             )
         return self
 

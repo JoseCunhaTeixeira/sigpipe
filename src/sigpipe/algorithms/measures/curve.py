@@ -12,7 +12,7 @@ from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
-from sigpipe.algorithms.measures.pick import measure_pick
+from sigpipe.algorithms.measures.pick import gap_steps, measure_pick
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.dispersion.picking import (
     JUMP_SLOPE,
@@ -29,15 +29,14 @@ def measure_curve(
     curve: DispersionCurve | None,
     limits: CurveLimits,
     nearest_offset_m: float | None = None,
-    picked: DispersionCurve | None = None,
 ) -> CurveReport:
     """`curve`, mode 0's on `image` (however picked), measured against `limits`,
     each measure saying what it covers: the curve on its image, sampled as a pick is
-    (measure_pick; on `picked`, the pick as made, where known: the tracker's points before the
-    curve was resampled), then its own points (resampled by wavelength), with the distance from
-    the window's nearest shot to its receivers when known. One definition for whoever reads them.
-    ValueError for a curve of another wave or velocity type than the image's."""
-    pick = measure_pick(image, curve if picked is None else picked)
+    (measure_pick), then its own points (resampled by wavelength; its steps onto another mode on
+    the points it was picked from, where it keeps them), with the distance from the window's
+    nearest shot to its receivers when known. One definition for whoever reads them. ValueError
+    for a curve of another wave or velocity type than the image's."""
+    pick = measure_pick(image, curve)
     over = (
         f"the pick's {pick.point_count} points, "
         f"{number_text(pick.band_hz[0])}-{number_text(pick.band_hz[1])} Hz"
@@ -172,19 +171,31 @@ def measure_curve(
     # resolves no layered model.
     wavelength_ratio = float(wavelengths_m.max() / wavelengths_m.min()) if point_count else None
     # The pick jumped onto another mode: a steep step between points consecutive in frequency
-    # (jump_steps), or a slide onto a faster one over many (slide_of). The ridge's own bumps, which
-    # rise and fall back, are neither; by wavelength their two sides would interleave as a jump's
-    # do.
+    # (jump_steps), read on the points the curve was picked from where it keeps them (smoothing
+    # spreads a step over several of the curve's points, each under the limit), or a slide onto a
+    # faster one over many, on the curve (slide_of). The ridge's own bumps, which rise and fall
+    # back, are neither; by wavelength their two sides would interleave as a jump's do.
     by_frequency = np.argsort(frequencies_hz, kind="stable")
     sorted_frequencies_hz, sorted_velocities_m_per_s = (
         frequencies_hz[by_frequency],
         velocities_m_per_s[by_frequency],
     )
+    stepped_frequencies_hz, stepped_velocities_m_per_s = _as_picked(
+        curve, sorted_frequencies_hz, sorted_velocities_m_per_s
+    )
     largest_jump = None
     if point_count >= 2:
-        step = float(jump_steps(sorted_frequencies_hz, sorted_velocities_m_per_s).max())
+        step = float(
+            jump_steps(stepped_frequencies_hz, stepped_velocities_m_per_s).max(initial=0.0)
+        )
         slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
         largest_jump = max(step, slid.rise if slid is not None else 0.0)
+    stepped = (
+        f"{points}: each step to the next in frequency"
+        if stepped_frequencies_hz is sorted_frequencies_hz
+        else f"{points}: each step to the next in frequency of the "
+        f"{stepped_frequencies_hz.size} points it was picked from"
+    )
     low_m_per_s, high_m_per_s = limits.air_wave_band_m_per_s
     air_wave_fraction = _fraction_covered(
         (velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s), covered_m
@@ -228,7 +239,7 @@ def measure_curve(
             passed=largest_jump is None or largest_jump <= limits.max_jump,
             unit="",
             of="curve",
-            over=f"{points}: each step to the next in frequency, and each slide onto a faster mode",
+            over=f"{stepped}, and each slide onto a faster mode",
         ),
         Measure(
             name="air_wave_fraction",
@@ -300,25 +311,55 @@ def measure_curve(
     )
 
 
-# Two wavelengths within this fraction of each other are one, a limit's too: resampled every
-# metre, a curve can hold a point at exactly twice a 1.5 m spacing, which rounding puts a hair
-# under, or two points at one wavelength a hair apart.
+# Two wavelengths within this fraction of each other are one, a limit's too: a curve can hold a
+# point at exactly twice a 1.5 m spacing, which rounding puts a hair under, or two points at one
+# wavelength a hair apart.
 WAVELENGTH_MARGIN_FRACTION = 1e-5
 
 
 def _metres_covered(frequencies_hz: np.ndarray, wavelengths_m: np.ndarray) -> np.ndarray:
     """The metres of wavelength each point of a curve covers along it, in frequency order: half
     the way to each neighbour, an end point as far out as in, so points every metre cover 1 m
-    each. All alike where they cover none: a single point, or all at one wavelength."""
+    each. A gap between two runs of the pick (gap_steps: nothing picked there): the points beside
+    it cover their own run's side as far out as in, none of the gap. All alike where they cover none: a single point, or all at one
+    wavelength."""
     covered_m = np.ones(wavelengths_m.size)
     if wavelengths_m.size < 2:
         return covered_m
     by_frequency = np.argsort(frequencies_hz, kind="stable")
-    gaps_m = np.abs(np.diff(wavelengths_m[by_frequency].astype(float)))
-    covered_m[by_frequency] = np.concatenate(
-        ([gaps_m[0]], (gaps_m[:-1] + gaps_m[1:]) / 2, [gaps_m[-1]])
-    )
+    steps_m = np.abs(np.diff(wavelengths_m[by_frequency].astype(float)))
+    gaps = gap_steps(steps_m)
+    # Each point's step on either side, None (nan) past an end or across a gap.
+    before_m = np.concatenate(([np.nan], np.where(gaps, np.nan, steps_m)))
+    after_m = np.concatenate((np.where(gaps, np.nan, steps_m), [np.nan]))
+    sides_m = np.stack([before_m, after_m])
+    counted = ~np.isnan(sides_m)
+    own_m = np.where(counted, sides_m, 0.0).sum(axis=0) / np.maximum(counted.sum(axis=0), 1)
+    # A point between two gaps: the nearer of its neighbours.
+    nearest_m = np.minimum(np.concatenate(([np.inf], steps_m)), np.concatenate((steps_m, [np.inf])))
+    covered_m[by_frequency] = np.where(counted.any(axis=0), own_m, nearest_m)
     return covered_m if covered_m.sum() > 0 else np.ones(wavelengths_m.size)
+
+
+def _as_picked(
+    curve: DispersionCurve, frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The points `curve` was picked from, over its band (to the first beyond each end: a curve
+    cut keeps the picks it covers), in frequency order; its own points (`frequencies_hz`,
+    `velocities_m_per_s`, in that order) where it keeps none, or under 2 there."""
+    if (
+        curve.picked_frequencies_hz is None
+        or curve.picked_velocities_m_per_s is None
+        or not frequencies_hz.size
+    ):
+        return frequencies_hz, velocities_m_per_s
+    order = np.argsort(curve.picked_frequencies_hz, kind="stable")
+    picked_hz = curve.picked_frequencies_hz[order]
+    first = max(int(np.searchsorted(picked_hz, frequencies_hz[0], side="right")) - 1, 0)
+    last = int(np.searchsorted(picked_hz, frequencies_hz[-1], side="left")) + 1
+    if last - first < 2:
+        return frequencies_hz, velocities_m_per_s
+    return picked_hz[first:last], curve.picked_velocities_m_per_s[order][first:last]
 
 
 def _fraction_covered(within: np.ndarray, covered_m: np.ndarray) -> float | None:

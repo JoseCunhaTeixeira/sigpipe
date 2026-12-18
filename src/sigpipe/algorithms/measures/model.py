@@ -179,11 +179,11 @@ def effective_sample_size(chains: np.ndarray) -> float | None:
     chain_count, sample_count = parts.shape
     ranks = rankdata(parts, method="average").reshape(chain_count, sample_count)
     z = norm.ppf((ranks - 0.375) / (chain_count * sample_count + 0.25))
-    centerd = z - z.mean(axis=1, keepdims=True)
+    centred = z - z.mean(axis=1, keepdims=True)
     # Each half's autocovariance by FFT, biased (divided by the sample count), lags 0 to the
     # sample count - 1.
     size = 1 << (2 * sample_count - 1).bit_length()
-    spectrum = np.fft.rfft(centerd, size, axis=1)
+    spectrum = np.fft.rfft(centred, size, axis=1)
     autocovariances = (
         np.fft.irfft(spectrum * np.conj(spectrum), size, axis=1)[:, :sample_count] / sample_count
     )
@@ -215,9 +215,9 @@ def lag1_autocorrelation(chains: np.ndarray) -> float | None:
     than 3 samples a chain or a chain that never moved (flat)."""
     if chains.shape[1] < 3 or any(flat(chain) for chain in chains):
         return None
-    centerd = chains - chains.mean(axis=1, keepdims=True)
-    variance = (centerd**2).sum(axis=1)
-    lagged = (centerd[:, 1:] * centerd[:, :-1]).sum(axis=1)
+    centred = chains - chains.mean(axis=1, keepdims=True)
+    variance = (centred**2).sum(axis=1)
+    lagged = (centred[:, 1:] * centred[:, :-1]).sum(axis=1)
     return round(float(np.mean(lagged / variance)), 3)
 
 

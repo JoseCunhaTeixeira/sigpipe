@@ -81,7 +81,7 @@ def competing_ridges(
     above = np.where(searched, values, 0.0)
     best = above.argmax(axis=1)
     center_m_per_s = velocities_m_per_s[best][:, None]
-    # The maxima of the whole column (the picker's: a flat top's every cell): where the search
+    # The maxima of the whole column (the picker's: a flat top's middle cell): where the search
     # starts, an alias's flank is no peak.
     others = (
         column_peaks(values)

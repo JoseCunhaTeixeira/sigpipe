@@ -8,7 +8,11 @@ from fractions import Fraction
 
 from pydantic import Field
 
-from sigpipe.objects.dispersion.picking import ARTEFACT_SPEED_M_PER_S, ON_DATA_VELOCITY_FRACTION
+from sigpipe.objects.dispersion.picking import (
+    ARTEFACT_SPEED_M_PER_S,
+    MIN_POINT_COUNT,
+    ON_DATA_VELOCITY_FRACTION,
+)
 from sigpipe.objects.inversion.inversion import (
     LONGEST_WAVELENGTH_DIVISOR,
     SHORTEST_WAVELENGTH_DIVISOR,
@@ -227,10 +231,11 @@ class CurveLimits(Model):
     )
     max_jump: Positive = Field(
         default=0.3,
-        description="Relative velocity step between points of the resampled curve consecutive "
-        "in frequency, steeper than a ridge turns, or rise over a stretch where it slides onto a "
-        "faster mode and does not come back, at most: beyond it the pick jumped onto another "
-        "mode.",
+        description="Relative velocity step between points consecutive in frequency, steeper "
+        "than a ridge turns (the points the curve was picked from, where it keeps them, before "
+        "smoothing spread a step; else the curve's), or rise over a stretch of the curve where it "
+        "slides onto a faster mode and does not come back, at most: beyond it the pick jumped "
+        "onto another mode.",
     )
     air_wave_band_m_per_s: tuple[float, float] = Field(
         default=(330.0, 345.0), description="m/s, where the air wave sits"
@@ -242,10 +247,10 @@ class CurveLimits(Model):
         "the metres of wavelength it covers.",
     )
     min_point_count: int = Field(
-        default=4,
+        default=MIN_POINT_COUNT,
         ge=2,
-        description="Points of the resampled curve, at least: fewer, the pick is resampled finer "
-        "or keeps more of the ridge.",
+        description="Points of the resampled curve, at least, as a pick keeps: fewer, the pick "
+        "keeps more of the ridge.",
     )
     min_wavelength_ratio: Finite = Field(
         default=1.34,

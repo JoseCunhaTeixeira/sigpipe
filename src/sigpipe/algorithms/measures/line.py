@@ -15,6 +15,10 @@ from sigpipe.objects.model import Array, Model
 
 type Standing = Literal["fits", "outlier", "shared_change", "no_neighbours"]
 
+# Coordinates within this fraction of each other are one: a grid wavelength recomputed as v / f in
+# two windows differs by float noise.
+SAME_COORDINATE_FRACTION = 1e-9
+
 
 class Series(Model):
     """One window's values along an axis, sorted by it: a curve's velocities by wavelength, a
@@ -60,16 +64,25 @@ def model_series(
 
 
 def values_at(series: Series, coordinates: np.ndarray) -> np.ndarray:
-    """`series`' values at `coordinates`, NaN outside its range."""
-    inside = (coordinates >= series.coordinates[0]) & (coordinates <= series.coordinates[-1])
+    """`series`' values at `coordinates`, NaN outside its range (its ends within
+    SAME_COORDINATE_FRACTION)."""
+    first, last = series.coordinates[0], series.coordinates[-1]
+    inside = (coordinates >= first - SAME_COORDINATE_FRACTION * abs(first)) & (
+        coordinates <= last + SAME_COORDINATE_FRACTION * abs(last)
+    )
     return np.where(inside, np.interp(coordinates, series.coordinates, series.values), np.nan)
 
 
 def median_series(series: Sequence[Series]) -> tuple[np.ndarray, np.ndarray]:
-    """The median of `series` at the union of their coordinates: (coordinates, values)."""
-    grid = np.unique(np.concatenate([one.coordinates for one in series]))
-    stack = np.array([values_at(one, grid) for one in series])
-    return grid, np.nanmedian(stack, axis=0)
+    """The median of `series` at the union of their coordinates, those within
+    SAME_COORDINATE_FRACTION of the one before taken as it: (coordinates, values)."""
+    found = np.unique(np.concatenate([one.coordinates for one in series]))
+    grid = found[:1].tolist()
+    for coordinate in found[1:].tolist():
+        if coordinate - grid[-1] > SAME_COORDINATE_FRACTION * abs(grid[-1]):
+            grid.append(coordinate)
+    stack = np.array([values_at(one, np.asarray(grid)) for one in series])
+    return np.asarray(grid), np.nanmedian(stack, axis=0)
 
 
 def misfit(series: Series, coordinates: np.ndarray, median: np.ndarray) -> tuple[float, int]:

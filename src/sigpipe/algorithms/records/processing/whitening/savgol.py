@@ -15,8 +15,8 @@ def whitened_spectra(
     smoothed over `smoothing_bin_count` bins by a polynomial of `smoothing_order`, `water_level` of
     their largest added under them (the unit leaves them as they are; a silent spectrum stays
     silent). The magnitudes are smoothed around the FFT's circle, as a real record's are even in
-    frequency, no polynomial carried past an edge; and held at least at each bin's own share of its
-    window, the least a mean over it can be, where a polynomial of order 2 or more undershoots
+    frequency, no polynomial carried past an edge; and held at least at each bin's own fraction of
+    its window, the least a mean over it can be, where a polynomial of order 2 or more undershoots
     beside a sharp line. No bin's phase turns, none rises past `smoothing_bin_count`."""
     bin_count = spectra.shape[-1]
     if smoothing_bin_count < 3:

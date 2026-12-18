@@ -1,4 +1,5 @@
 import math
+import sys
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -6,7 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import phase_shift
-from sigpipe.algorithms.dispersion.picking.peaks import resample_wavelength
+from sigpipe.algorithms.dispersion.picking.peaks import curve_from_picks, resample_wavelength
+from sigpipe.algorithms.dispersion.picking.tracking import modes
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.picking.tracking.ridges import (
     corridor,
@@ -24,6 +26,8 @@ type Dispersion = Callable[[np.ndarray], np.ndarray]
 # A synthetic line longer than the demo windows, so that its images resolve the modes: 48
 # receivers 1 m apart (a 47 m window), 2 s records at 500 Hz, and the default dispersion grid.
 SPACING_M = 1.0  # m
+# A resampled curve's end lies within this fraction of its pick's.
+END_MARGIN_FRACTION = 1e-4
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
     receivers=tuple(Coordinate(x_m=2.0 + k * SPACING_M, y_m=0.0, z_m=0.0) for k in range(48)),
@@ -156,6 +160,53 @@ def test_the_pick_stops_where_its_ridge_breaks() -> None:
     assert everything.frequencies_hz.max() < 40
 
 
+def test_the_low_end_cut_off_a_chain_is_what_its_trim_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A trim that drops points inside the chain's low end, not its first ones (its first points
+    # shorter than the window): what is then judged as a ridge of its own is those points.
+    image = _shot([(mode_0, 1.0)], noise=0.3)
+    dropped_hz: list[list[float]] = []
+    judged_hz: list[list[float]] = []
+    low_end, trend = modes._low_end, modes.chains.trend  # pyright: ignore[reportPrivateUsage]
+
+    def dropping_inside(
+        frequencies_hz: np.ndarray, velocities: np.ndarray, kept: np.ndarray, *rest: float
+    ) -> np.ndarray:
+        keep = low_end(frequencies_hz, velocities, kept, *rest)
+        # The chains' trim alone (other picks' low ends are cut alike).
+        caller = sys._getframe(1).f_code.co_name  # pyright: ignore[reportPrivateUsage]
+        if caller == "trimmed" and keep.all() and keep.size > 4:
+            keep[[1, 2]] = False
+            dropped_hz.append(frequencies_hz[~keep].tolist())
+        return keep
+
+    def judging(found: object, chain: np.ndarray, frequencies_hz: np.ndarray) -> float:
+        judged_hz.append(frequencies_hz[found.columns[chain]].tolist())  # type: ignore[attr-defined]
+        return trend(found, chain, frequencies_hz)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(modes, "_low_end", dropping_inside)
+    monkeypatch.setattr(modes.chains, "trend", judging)
+    _curves(image)
+
+    assert dropped_hz and all(one in judged_hz for one in dropped_hz)
+
+
+def test_with_no_gap_limit_the_pick_links_over_any_gap() -> None:
+    # The ridge dark at every fifth column: bridged at the default 2 Hz, and with no limit (None)
+    # as well, never cut at each hole.
+    image = _shot([(mode_0, 1.0)], noise=0.3)
+    energies = image.energies.copy()
+    energies[::5] = 0.0
+    holed = image.model_copy(update={"energies": energies})
+
+    (bridged,) = _curves(holed)
+    (everything,) = _curves(holed, Picking(max_frequency_gap_hz=None))
+
+    assert everything.frequencies_hz.min() <= bridged.frequencies_hz.min()
+    assert everything.frequencies_hz.max() >= bridged.frequencies_hz.max()
+
+
 def test_the_pick_goes_on_over_a_dimmer_ridge_under_it() -> None:
     # Below 20 Hz, a slow wave under mode 0, dimmer but over 0.35 of its column's maximum: the
     # lowest ridge there. Past its run the pick follows mode 0 on, as over a short window's
@@ -223,14 +274,15 @@ def test_mode_0_goes_on_past_a_gap_in_its_ridge() -> None:
 
 
 def test_mode_0_as_picked_is_its_kept_points_on_the_images_rows() -> None:
-    # Across 6 silent hertz, the curve interpolates over wavelength; as picked, mode 0 is the
-    # points the tracker kept, each on its row of the image, none in the gap. Resampled as
-    # pick_modes resamples, they are its curve.
+    # Across 6 silent hertz, the curve interpolates over wavelength; as picked (kept with the
+    # curve), mode 0 is the points the tracker kept, each on its row of the image, none in the
+    # gap. Resampled as pick_modes resamples, they are its curve.
     image = _shot([(mode_0, _silent(30.0, 36.0))], noise=0.3)
     (curve,) = _curves(image)
-    picked = pick_modes(image, Picking(), resampled=False)
-    assert picked is not None
-    (points,) = picked.curves
+    assert curve.picked_frequencies_hz is not None and curve.picked_velocities_m_per_s is not None
+    points = curve_from_picks(
+        image, curve.picked_frequencies_hz, curve.picked_velocities_m_per_s, 0, smooth=False
+    )
 
     assert np.isin(points.frequencies_hz, image.frequencies_hz).all()
     assert not ((points.frequencies_hz > 30.5) & (points.frequencies_hz < 35.5)).any()
@@ -238,7 +290,6 @@ def test_mode_0_as_picked_is_its_kept_points_on_the_images_rows() -> None:
     again = resample_wavelength(
         points,
         step_fraction=Picking().wavelength_step_fraction,
-        along=True,
         min_point_count=Picking().min_point_count,
     )
     assert again.frequencies_hz == pytest.approx(curve.frequencies_hz)
@@ -295,7 +346,9 @@ def test_a_faster_run_with_no_slower_ridge_under_it_stays_mode_0s() -> None:
     falling = 209 - (FINE_FREQUENCIES_HZ[dip] - 13) * 56 / 3
     (curve,) = _curves(_ridges((dip, falling), (flat, np.full(flat.sum(), 222.0))))
 
-    assert curve.frequencies_hz.min() >= 33 and curve.frequencies_hz.max() <= 48
+    # Its ends within the resampling's margin of the ridge's (a grid wavelength a hair past one).
+    assert curve.frequencies_hz.min() >= 33 * (1 - END_MARGIN_FRACTION)
+    assert curve.frequencies_hz.max() <= 48 * (1 + END_MARGIN_FRACTION)
 
 
 def test_a_run_slower_than_any_surface_wave_is_no_modes() -> None:

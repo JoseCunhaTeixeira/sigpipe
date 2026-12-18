@@ -145,6 +145,12 @@ def thinned(points_m: np.ndarray, kept: np.ndarray) -> np.ndarray:
     return points_m[chosen]
 
 
+def _at(positions_m: np.ndarray, points_m: np.ndarray) -> np.ndarray:
+    """Whether each of `positions_m` (m) is one of `points_m`, within POSITION_MARGIN_M."""
+    near = np.abs(positions_m[:, None] - points_m[None, :]) <= POSITION_MARGIN_M
+    return near.any(axis=1)  # pyright: ignore[reportReturnType]
+
+
 def _read(item: AnyShape | Interface | None, drawing: Drawing) -> _Read:
     """`item`'s interface as drawn (None: the surface of a drawing without one, at 0 m) read every
     sample step: straight, through its corners; smooth, its samples."""
@@ -152,7 +158,7 @@ def _read(item: AnyShape | Interface | None, drawing: Drawing) -> _Read:
     match item:
         case None:
             positions_m = along(np.array(drawing.span_m), step_m)
-            corners = np.isin(positions_m, drawing.span_m)
+            corners = _at(positions_m, np.array(drawing.span_m))
             return np.column_stack((positions_m, np.zeros(positions_m.size))), corners, False, False
         case Interface() if item.smooth and len(item.points_m) > 1:
             drawn_m = drawn_points_m(item, drawing)
@@ -161,7 +167,7 @@ def _read(item: AnyShape | Interface | None, drawing: Drawing) -> _Read:
             drawn_m = drawn_points_m(item, drawing)
             positions_m = along(drawn_m[:, 0], step_m)
             points_m = np.column_stack((positions_m, np.interp(positions_m, *drawn_m.T)))
-            return points_m, np.isin(positions_m, drawn_m[:, 0]), False, False
+            return points_m, _at(positions_m, drawn_m[:, 0]), False, False
         case Circle() | Ellipse() | Outline(smooth=True):
             drawn_m = drawn_points_m(item, drawing)
             return drawn_m, np.ones(len(drawn_m), dtype=bool), True, True
@@ -268,7 +274,7 @@ def _crossings(
     if cover >= len(read):
         bottom = _bottom_row(read)
         axis, value = (1, drawing.depth_m) if cover == bottom else (0, window_m[cover - bottom - 1])
-        if step_m[axis] == 0.0:
+        if abs(step_m[axis]) <= POSITION_MARGIN_M:  # along the cover: no one crossing
             return []
         fraction = float((value - start_m[axis]) / step_m[axis])
         if not -_CROSSING_MARGIN <= fraction <= 1 + _CROSSING_MARGIN:

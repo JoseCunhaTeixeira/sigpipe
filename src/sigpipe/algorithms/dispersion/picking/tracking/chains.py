@@ -18,6 +18,7 @@ import math
 import numpy as np
 from scipy.optimize import isotonic_regression
 
+from sigpipe.algorithms.dispersion.picking.peaks import column_peaks, refined_peaks
 from sigpipe.objects.model import Array, Model
 
 # A piece's frequencies compared within this margin: they are the image's grid, to its float
@@ -45,39 +46,23 @@ def peaks(
     floor: float,
     threshold: float,
 ) -> Peaks:
-    """Each column's inner local maxima between `start` and `stop` (cells, included) that reach
-    `floor` and `threshold` times the column's largest value there. 0 Hz holds none."""
+    """Each column's peaks (column_peaks) between `start` and `stop` (cells, included, with
+    their two neighbours) that reach `floor` and `threshold` times the column's largest value
+    there, each one's velocity refined between cells (refined_peaks). 0 Hz holds none."""
     frequency_count, velocity_count = values.shape
     cells = np.arange(velocity_count)
     inside = (cells[None, :] >= start[:, None]) & (cells[None, :] <= stop[:, None])
     inside &= (frequencies_hz > 0)[:, None]
     largest = np.where(inside, values, -np.inf).max(axis=1, initial=-np.inf)
-    inner = np.zeros_like(inside)
-    inner[:, 1:-1] = (
-        (values[:, 1:-1] >= values[:, :-2])
-        & (values[:, 1:-1] > values[:, 2:])
-        & inside[:, :-2]
-        & inside[:, 2:]
-    )
-    inner &= inside & (values >= floor) & (values >= threshold * largest[:, None])
-    columns, peak_cells = np.nonzero(inner)
-    # Between cells: the vertex of the parabola through the peak's cell and its neighbours.
-    below = values[columns, peak_cells - 1]
-    here = values[columns, peak_cells]
-    above = values[columns, peak_cells + 1]
-    curvatures = below - 2 * here + above
-    shifts = np.where(
-        curvatures < 0, 0.5 * (below - above) / np.where(curvatures < 0, curvatures, -1), 0
-    )
-    step_m_per_s = (
-        float(velocities_m_per_s[1] - velocities_m_per_s[0]) if velocity_count > 1 else 1.0
-    )
+    held = np.zeros_like(inside)
+    held[:, 1:-1] = inside[:, :-2] & inside[:, 1:-1] & inside[:, 2:]
+    held &= column_peaks(values) & (values >= floor) & (values >= threshold * largest[:, None])
+    columns, peak_cells = np.nonzero(held)
     return Peaks(
         columns=columns,
         cells=peak_cells,
-        velocities_m_per_s=velocities_m_per_s[peak_cells]
-        + np.clip(shifts, -0.5, 0.5) * step_m_per_s,
-        values=here,
+        velocities_m_per_s=refined_peaks(values, velocities_m_per_s, columns, peak_cells),
+        values=values[columns, peak_cells],
         column_starts=np.searchsorted(columns, np.arange(frequency_count + 1)),
     )
 
