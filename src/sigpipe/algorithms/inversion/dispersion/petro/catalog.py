@@ -1,11 +1,13 @@
 """The Silex models sigpipe bundles (copied from silex's, their one home, into a folder of the
 machine's), and what each was trained on, read without keras (the silex extra): a model can be
-chosen, a site's own model checked, and a curve checked against it, before one is loaded."""
+chosen, a site's own model checked, and a curve checked against it, before one is loaded; and
+whether the silex extra is installed, looked for without importing it."""
 
 import os
 import re
 import shutil
 import zipfile
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +17,6 @@ from scipy.interpolate import interp1d
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.explaining import explain_errors
 from sigpipe.objects.inversion.silex import (
-    RANGE_MARGIN_FRACTION,
     RangeGap,
     SilexCard,
     Vocabulary,
@@ -31,6 +32,8 @@ NETWORK_FILE = "network.keras"
 CARD_FILE = "card.json"
 VOCABULARY_FILE = "vocabulary.json"
 MODEL_FILES = (NETWORK_FILE, CARD_FILE, VOCABULARY_FILE)
+# The modules a Silex network imports, of sigpipe's silex extra (keras-nlp's by its import name).
+SILEX_MODULES = ("keras", "keras_nlp")
 # What a Keras archive, the network's file, holds: its architecture and its weights.
 KERAS_MEMBERS = ("config.json", "model.weights.h5")
 # The Silex models sigpipe bundles, each by its name and the folder of silex's models/ it is
@@ -107,6 +110,23 @@ def bundle_silex_models(silex_folder: Path, bundled_folder: Path) -> tuple[str, 
         shutil.rmtree(bundled_folder / name, ignore_errors=True)
         partial.rename(bundled_folder / name)
     return tuple(sources)
+
+
+def check_silex_installed() -> None:
+    """ModuleNotFoundError, saying how to install it, where a module a Silex network imports
+    (SILEX_MODULES, of sigpipe's silex extra) is not installed: looked for, not imported."""
+    missing = next((name for name in SILEX_MODULES if find_spec(name) is None), None)
+    if missing is not None:
+        raise silex_missing(missing)
+
+
+def silex_missing(name: str | None) -> ModuleNotFoundError:
+    """The error for module `name`, of sigpipe's silex extra, not installed: how to install it."""
+    return ModuleNotFoundError(
+        f"Silex needs {name}, which is not installed. Install sigpipe's silex extra with pip "
+        "install 'sigpipe[silex]' or uv sync --extra silex.",
+        name=name,
+    )
 
 
 def check_silex_model(folder: Path) -> SilexCard:
@@ -193,28 +213,40 @@ def range_gaps(card: SilexCard, curve: DispersionCurve) -> tuple[RangeGap, ...]:
     return tuple(gaps)
 
 
+# How a curve falls outside a model's range, in words, by the range's ends (range_gaps_text).
+RANGE_GAP_WORDS: dict[RangeGap, str] = {
+    "starts_late": "starting above {start_hz:g} Hz",
+    "ends_early": "ending below {end_hz:g} Hz",
+    "too_slow": "slower than {slowest_m_per_s:.0f} m/s",
+    "too_fast": "faster than {fastest_m_per_s:.0f} m/s",
+}
+
+
+def range_gaps_text(card: SilexCard, gaps: tuple[RangeGap, ...]) -> str:
+    """How a curve falls outside the range the model of `card` was trained on (its `gaps`,
+    range_gaps), in words with the range's ends, margin included: "starting above 22 Hz and
+    ending below 43 Hz"."""
+    start_hz, end_hz = card.band_needed_hz
+    slowest_m_per_s, fastest_m_per_s = card.velocities_allowed_m_per_s
+    return " and ".join(
+        RANGE_GAP_WORDS[gap].format(
+            start_hz=start_hz,
+            end_hz=end_hz,
+            slowest_m_per_s=slowest_m_per_s,
+            fastest_m_per_s=fastest_m_per_s,
+        )
+        for gap in gaps
+    )
+
+
 def resampled_velocities(card: SilexCard, curve: DispersionCurve) -> np.ndarray:
     """`curve`'s velocities at the model's frequencies, extrapolated past its ends; raises
     ValueError when the curve falls outside the model's trained range beyond
-    RANGE_MARGIN_FRACTION, in frequency or in velocity (range_gaps)."""
-    gaps = range_gaps(card, curve)
-    if "starts_late" in gaps or "ends_early" in gaps:
-        raise ValueError(
-            f"The dispersion_curve spans [{curve.frequency_band_hz[0]:g}, "
-            f"{curve.frequency_band_hz[1]:g}] Hz. Silex model {card.name} was trained on "
-            f"[{card.min_frequency_hz:g}, {card.max_frequency_hz:g}] Hz, and the curve must cover "
-            f"it within a {RANGE_MARGIN_FRACTION:.0%} margin."
-        )
-    velocities_m_per_s = _on_axis(card, curve)
-    if gaps:
-        raise ValueError(
-            "The dispersion_curve's velocities, resampled at the model's frequencies, span "
-            f"[{float(np.nanmin(velocities_m_per_s)):.0f}, "
-            f"{float(np.nanmax(velocities_m_per_s)):.0f}] m/s. Silex model {card.name} was trained "
-            f"on [{card.min_velocity_m_per_s:.0f}, {card.max_velocity_m_per_s:.0f}] m/s, and the "
-            f"curve must stay within it, with a {RANGE_MARGIN_FRACTION:.0%} margin."
-        )
-    return velocities_m_per_s
+    RANGE_MARGIN_FRACTION, in frequency or in velocity (range_gaps), saying how
+    (range_gaps_text)."""
+    if gaps := range_gaps(card, curve):
+        raise ValueError(f"Outside Silex model {card.name}'s range: {range_gaps_text(card, gaps)}.")
+    return _on_axis(card, curve)
 
 
 def _on_axis(card: SilexCard, curve: DispersionCurve) -> np.ndarray:

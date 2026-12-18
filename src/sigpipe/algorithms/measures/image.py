@@ -287,9 +287,9 @@ def measure_image(
         else None
     )
     if within is not None and within[1] > within[0]:
-        coherent_band_fraction = (coherent_band_hz[1] - coherent_band_hz[0]) / (
-            within[1] - within[0]
-        )
+        # The share of that band the coherent band covers: their overlap, at most all of it.
+        overlap_hz = min(coherent_band_hz[1], within[1]) - max(coherent_band_hz[0], within[0])
+        coherent_band_fraction = max(overlap_hz, 0.0) / (within[1] - within[0])
         measures.append(
             Measure(
                 name="band_fraction_of_usable",
@@ -300,10 +300,10 @@ def measure_image(
                 passed=coherent_band_fraction >= limits.min_band_fraction,
                 unit="",
                 of="image",
-                over=f"the coherent band, "
+                over="the share of the records' usable band within the image's, "
+                f"{number_text(within[0])}-{number_text(within[1])} Hz, the coherent band, "
                 f"{number_text(coherent_band_hz[0])}-{number_text(coherent_band_hz[1])} Hz, "
-                "over the records' usable band within the image's, "
-                f"{number_text(within[0])}-{number_text(within[1])} Hz",
+                "covers",
             )
         )
     return ImageReport(

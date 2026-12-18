@@ -341,7 +341,7 @@ def _curves(folder: Path, modes: Collection[int]) -> DispersionCurves:
     chosen = _picked(folder, modes)
     if not chosen:
         names = " or ".join(f"mode {mode}" for mode in sorted(modes))
-        raise ValueError(f"No curve of {names} in {folder.name}.")
+        raise ValueError(f"No curve of {names} picked.")
     return DispersionCurves(curves=chosen)
 
 
@@ -377,9 +377,11 @@ def invert_line(
     on_window: OnWindow | None = None,
     stop: threading.Event | None = None,
     seed: int | None = None,
+    own_settings: Mapping[str, tuple[AnyPrior, Sampling]] | None = None,
 ) -> tuple[InversionOutcome, ...]:
-    """Each window folder of `units` inverted, its curves of `modes` with `prior` and `sampling`,
-    in up to `workers` processes; the outcomes in the order given. Seeded with `seed` (None:
+    """Each window folder of `units` inverted, its curves of `modes` with `prior` and `sampling`
+    (one of `own_settings` with its own prior and sampling in their place), in up to `workers`
+    processes shared by all; the outcomes in the order given. Seeded with `seed` (None:
     unseeded, two runs draw other models), each window with its own child seed
     (SeedSequence(seed).spawn, in the order given), the seed its own inversion takes
     (invert_window). A window refused before its chains run (no curve of `modes`) fails alone, at
@@ -410,8 +412,11 @@ def invert_line(
     )
     windows: dict[str, WindowParts] = {}
     for unit, window_seed in zip(units, seeds, strict=True):
+        own_prior, own_sampling = (own_settings or {}).get(unit, (prior, sampling))
         try:
-            windows[unit] = window_parts(run_folder / unit, prior, sampling, modes, window_seed)
+            windows[unit] = window_parts(
+                run_folder / unit, own_prior, own_sampling, modes, window_seed
+            )
         except Exception as error:
             ended(_failed(unit, error))
     part_count = sum(len(window.inversion.parts) for window in windows.values())

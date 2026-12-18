@@ -54,6 +54,30 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     assert _images(find_run(outside.run_id, processing_folder)) == made
 
 
+def test_a_run_taken_from_the_cache_counts_its_windows_one_by_one_from_none(
+    records_folder: Path, processing_folder: Path, tmp_path: Path
+) -> None:
+    cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
+    seen: list[tuple[int, int]] = []
+
+    with using(cache):
+        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+        again = run_synthetic_line(
+            records_folder,
+            processing_folder,
+            "shots",
+            ACTIVE,
+            on_progress=lambda done, total: seen.append((done, total)),
+        )
+
+    # Each window counted as it is taken, the windows known from the first count.
+    count = len(again.windows)
+    assert all(window.cached for window in again.windows) and count > 1
+    assert seen[0] == (0, count)
+    assert [done for done, _ in seen] == sorted({done for done, _ in seen})
+    assert {done for done, _ in seen} == set(range(count + 1))
+
+
 def test_a_window_given_its_own_steps_is_made_again_the_others_taken_from_the_cache(
     records_folder: Path, processing_folder: Path, tmp_path: Path
 ) -> None:

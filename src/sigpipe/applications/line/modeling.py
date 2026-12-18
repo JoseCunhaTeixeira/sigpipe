@@ -225,8 +225,9 @@ class Shots(Model):
 
 
 class Recording(Model):
-    """Each record: `duration_s` (s) long from time 0, sampled at `sampling_frequency_hz` (Hz),
-    holding the ground's vertical displacement, velocity or acceleration (`quantity`)."""
+    """Each record: from time 0 to `duration_s` (s, its last sample's time, as a read record's),
+    sampled at `sampling_frequency_hz` (Hz), holding the ground's vertical displacement, velocity
+    or acceleration (`quantity`)."""
 
     duration_s: Positive
     sampling_frequency_hz: Positive

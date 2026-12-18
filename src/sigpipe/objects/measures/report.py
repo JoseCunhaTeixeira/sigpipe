@@ -118,7 +118,7 @@ class ImageReport(Report):
     competing_columns: Annotated[Array, array_schema(1, "boolean")] | None = (
         None  # bool, by column: a second ridge
     )
-    coherent_band_fraction: float | None = None  # the coherent band over the usable band within it
+    coherent_band_fraction: float | None = None  # the share of the usable band it covers
     usable_band_hz: tuple[float, float] | None = (
         None  # Hz, the records' usable band within the image
     )

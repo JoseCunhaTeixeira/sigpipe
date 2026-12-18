@@ -14,6 +14,12 @@ millimetre positions are surveyed to and far over float noise along a line (1e-1
 kilometre), so that positions computed apart, or read back, are one."""
 
 
+POSITION_DECIMAL_COUNT = 9
+"""The decimals of a metre a point computed from others keeps (a middle): a nanometre, a
+thousandth of POSITION_MARGIN_M, so that its float noise is gone (0.6, not 0.6000000000000001)
+and nothing it is compared with moves."""
+
+
 class Coordinate(Model):
     """A point (x, y, z), each finite; numbers of any kind read as floats."""
 
@@ -39,6 +45,15 @@ class Coordinate(Model):
 
     def __rmul__(self, scalar: float) -> Coordinate:
         return self.__mul__(scalar)
+
+    def rounded(self) -> Coordinate:
+        """The point to POSITION_DECIMAL_COUNT decimals of a metre: a computed point's float noise
+        gone."""
+        return Coordinate(
+            x_m=round(self.x_m, POSITION_DECIMAL_COUNT),
+            y_m=round(self.y_m, POSITION_DECIMAL_COUNT),
+            z_m=round(self.z_m, POSITION_DECIMAL_COUNT),
+        )
 
     def norm(self) -> float:
         return math.sqrt(self.x_m**2 + self.y_m**2 + self.z_m**2)

@@ -177,7 +177,7 @@ class ImageLimits(Model):
         "the\ndemo hold one in 52 to 60 % of theirs, 5-receiver ones in 87 to 95 %.",
     )
     min_band_fraction: Positive = Field(
-        default=0.5, le=1, description="Coherent band over the usable band, at least."
+        default=0.5, le=1, description="The usable band's share the coherent band covers, at least."
     )
     min_velocity_floor_m_per_s: Positive = Field(
         default=ARTEFACT_SPEED_M_PER_S,

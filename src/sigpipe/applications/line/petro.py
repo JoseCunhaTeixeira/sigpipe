@@ -41,7 +41,11 @@ from sigpipe.algorithms.grounds.sections.petro import (
     rock_physics_grid,
 )
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
-from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model, range_gaps
+from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
+    check_silex_installed,
+    check_silex_model,
+    range_gaps,
+)
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
 from sigpipe.applications.line.folder import (
     STAGE_FILES,
@@ -216,14 +220,16 @@ def invert_line_petro(
     """Each window folder of `units` inverted with the Silex model in folder `model_folder`
     (invert_window_petro), in up to `workers` processes, in the order given. A window's files are
     replaced only once its inversion succeeded, of the curve it holds then (check_curves: one
-    whose curve changed fails, CurvesChanged): one that fails keeps those it had. ValueError,
-    before any window works, when the Silex model is refused (check_silex_model).
+    whose curve changed fails, CurvesChanged): one that fails keeps those it had. Before any
+    window works: ValueError when the Silex model is refused (check_silex_model),
+    ModuleNotFoundError where the silex extra is not installed (check_silex_installed).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
     Stopped is raised with the outcomes of those that finished. The workers start in the run's
     folder (start_worker): folders given relative are read from where the caller stands."""
     run_folder, model_folder = run_folder.resolve(), model_folder.resolve()
     check_silex_model(model_folder)
+    check_silex_installed()
     outcomes: dict[str, PetroOutcome] = {}
     one_thread_each()  # the workers are the cores the line takes (TensorFlow's pools among them)
     with ProcessPoolExecutor(

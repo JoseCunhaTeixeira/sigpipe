@@ -374,10 +374,13 @@ def test_a_records_velocity_is_its_displacements_derivative_to_its_end(
         )  # fmt: skip
         return record
 
-    derived = shots.derivative(shot(0.5, "displacement"), 1, SAMPLING_FREQUENCY_HZ)[:, :100]
     velocity_m_per_s = shot(0.1, "velocity")
+    derived = shots.derivative(shot(0.5, "displacement"), 1, SAMPLING_FREQUENCY_HZ)
     np.testing.assert_allclose(
-        velocity_m_per_s, derived, rtol=0, atol=1e-3 * np.abs(velocity_m_per_s).max()
+        velocity_m_per_s,
+        derived[:, : velocity_m_per_s.shape[1]],
+        rtol=0,
+        atol=1e-3 * np.abs(velocity_m_per_s).max(),
     )
 
 

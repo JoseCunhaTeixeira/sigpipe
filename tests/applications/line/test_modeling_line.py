@@ -49,6 +49,7 @@ from sigpipe.applications.line.modeling import (
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.ground import GridFile
+from sigpipe.objects.records.stream import time_margin_s
 from sigpipe.pipelines.steps.forward import FullWaveShots
 from sigpipe.running.tasks import Stopped
 
@@ -128,6 +129,14 @@ def test_given_shots_stand_where_given_at_their_times() -> None:
     assert sources_m(line) == {"1.mseed": -3.0, "2.mseed": 5.5, "3.mseed": 14.0}
 
 
+def test_a_made_record_runs_from_0_to_its_duration_as_a_read_record_says_it() -> None:
+    # Its last sample at the duration drawn: a read record's duration_s (first sample to last)
+    # says the length the line was drawn with.
+    for stream in modeled(BASE).records.values():
+        assert stream.sample_count == round(DURATION_S * SAMPLING_FREQUENCY_HZ) + 1
+        assert abs(stream.times_s[-1] - DURATION_S) <= time_margin_s(SAMPLING_FREQUENCY_HZ)
+
+
 def test_a_line_without_interior_shots_has_its_two_ends_only() -> None:
     assert len(modeled(BASE).records) == 2 and len(modeled(BASE).drew.shots) == 2
 
@@ -136,10 +145,7 @@ def test_the_receivers_stand_one_spacing_apart_from_zero() -> None:
     line = modeled(BASE)
     assert receiver_positions_m(BASE.receivers) == row_positions_m(RECEIVER_COUNT, SPACING_M)
     for stream in line.records.values():
-        assert stream.amplitudes.shape == (
-            RECEIVER_COUNT,
-            round(DURATION_S * SAMPLING_FREQUENCY_HZ),
-        )
+        assert stream.amplitudes.shape[0] == RECEIVER_COUNT
         assert stream.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ and stream.times_s[0] == 0.0
         assert [r.x_m for r in known_acquisition(stream.acquisition).receivers] == list(
             receiver_positions_m(BASE.receivers)
@@ -651,7 +657,7 @@ _PLACES: dict[str, tuple[dict[str, Any], dict[str, Any], Reached]] = {
     "duration": (
         {},
         {"record__duration_s": 0.4},
-        lambda _, b: all(s.sample_count == 200 for s in b.records.values()),
+        lambda _, b: all(s.sample_count == 201 for s in b.records.values()),
     ),
     "shots_every": (
         {},

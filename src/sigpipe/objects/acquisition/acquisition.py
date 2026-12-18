@@ -93,14 +93,15 @@ class PlanarAcquisition(Acquisition):
         Unlike a linear survey's receiver line -- which the source sits
         outside of by construction -- a planar acquisition's source is
         just another point in the same scattered footprint, so it belongs
-        in the center of mass rather than being excluded from it.
+        in the center of mass rather than being excluded from it. Rounded to
+        POSITION_DECIMAL_COUNT: its float noise gone.
         """
         coordinates = [self.source, *self.receivers]
         return Coordinate(
             x_m=float(np.mean([point.x_m for point in coordinates])),
             y_m=float(np.mean([point.y_m for point in coordinates])),
             z_m=float(np.mean([point.z_m for point in coordinates])),
-        )
+        ).rounded()
 
 
 class LinearAcquisition(Acquisition):
@@ -153,6 +154,8 @@ class LinearAcquisition(Acquisition):
         centroid: window building keeps the source outside the receiver
         line by construction, so folding it in here would pull the
         midpoint off the line instead of finding its actual middle.
+
+        Between two receivers, it is rounded to POSITION_DECIMAL_COUNT: its float noise gone.
         """
         if len(self.receivers) == 1:
             return self.receivers[0]
@@ -165,7 +168,7 @@ class LinearAcquisition(Acquisition):
                 segment_m = after_m - before_m
                 fraction = (half_m - before_m) / segment_m if segment_m > 0 else 0.0
                 before, after = receivers[index - 1], receivers[index]
-                return before + (after - before) * fraction
+                return (before + (after - before) * fraction).rounded()
         return receivers[-1]
 
 

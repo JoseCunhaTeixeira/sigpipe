@@ -10,13 +10,12 @@ from typing import Self, override
 from pydantic import Field
 
 from sigpipe.algorithms.acquisition.windowing import build_windows
-from sigpipe.algorithms.records.processing.segmentation import segment_sample_count
 from sigpipe.io.profile_folder import read_stream
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window, Windowing
 from sigpipe.objects.model import Model, load_yaml, save_yaml
-from sigpipe.objects.records.stream import Stream
+from sigpipe.objects.records.stream import Stream, span_sample_count
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.dispersion import DispersionFTAN, DispersionPhaseShift
 from sigpipe.pipelines.steps.files import Save
@@ -444,7 +443,7 @@ def _whitening_rules(
     band_hz, taper_hz = high_hz - low_hz, whitening.taper_bandwidth_hz
     # The frequency step on a segment: sampling rate / its samples.
     duration_s = slicing.segment_duration_s
-    step_hz = profile.sampling_frequency_hz / segment_sample_count(
+    step_hz = profile.sampling_frequency_hz / span_sample_count(
         duration_s, profile.sampling_frequency_hz
     )
     problems: list[str] = []

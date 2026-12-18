@@ -17,6 +17,7 @@ if not all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp")):
 from sigpipe.algorithms.forward.dispersion.petro import soil_dispersion
 from sigpipe.algorithms.grounds.sections.petro import ROCK_PHYSICS_FIELDS, petro_grid
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
+from sigpipe.algorithms.inversion.dispersion.petro import catalog
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     NETWORK_FILE,
     bundled_silex_model_folder,
@@ -334,7 +335,8 @@ def test_a_curve_outside_the_models_range_is_refused(tmp_path: Path) -> None:
     unit = _window(tmp_path, 6.0, 8.0, frequencies_hz=np.arange(10.0, 36.0, 1.0, dtype=np.float32))
 
     with pytest.raises(
-        ValueError, match=r"Silex model grand_est_15-50hz_193-415mps was trained on \[15, 50\] Hz"
+        ValueError,
+        match=r"^Outside Silex model grand_est_15-50hz_193-415mps's range: ending below 43 Hz\.$",
     ):
         invert_window_petro(tmp_path / unit, MODEL_DIR)
     assert load_petro_model(tmp_path / unit) is None
@@ -380,6 +382,24 @@ def test_a_model_that_is_refused_inverts_nothing(site_model: Path, tmp_path: Pat
     assert all(load_petro_model(tmp_path / unit) is None for unit in units)
 
 
+def test_a_line_is_refused_whole_where_the_silex_extra_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
+    # keras not installed, as looked for.
+    found = importlib.util.find_spec
+    monkeypatch.setattr(
+        catalog,
+        "find_spec",
+        lambda name: None if name == "keras" else found(name),  # pyright: ignore[reportUnknownLambdaType]
+    )
+
+    with pytest.raises(ModuleNotFoundError, match="Silex needs keras, which is not installed"):
+        invert_line_petro(tmp_path, units, MODEL_DIR, workers=2)
+
+    assert all(load_petro_model(tmp_path / unit) is None for unit in units)
+
+
 def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
     # Its curve ends at 35 Hz, short of the model's range: this window fails alone.
@@ -399,7 +419,8 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     assert [outcome.unit for outcome in outcomes] == units
     assert [outcome.model is not None for outcome in outcomes] == [True, True, False]
     failed = outcomes[2]
-    assert failed.error_type == "ValueError" and "was trained on" in (failed.message or "")
+    assert failed.error_type == "ValueError"
+    assert (failed.message or "").startswith("Outside Silex model ")
     assert progress == [(1, 3), (2, 3), (3, 3)]
     # The line's sections and comparison of the two windows inverted; the window that failed
     # said outside the model's range with the others' coverage.

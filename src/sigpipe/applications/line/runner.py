@@ -114,7 +114,8 @@ def run_line(
     `stop`, once set, stops the run at once (see stopping): a run stopped before any window
     succeeded is removed, and Stopped raised; otherwise the run keeps the windows that finished,
     its manifest says it was stopped, and Stopped carries the manifest. A run that fails itself
-    (not one of its units) keeps them too, its manifest saying why, and its error is raised.
+    (not one of its units) keeps them too, its manifest saying why, and its error is raised; one
+    that fails before any window finished is removed, as nothing is kept, and its error raised.
 
     Records and windows run in worker processes, which Python 3.14 starts with forkserver: a
     script calling this function needs an `if __name__ == "__main__":` guard. They start in
@@ -144,6 +145,8 @@ def run_line(
         finished.append(outcome)
         written(records, tuple(finished))
 
+    # Stopped or failed before any window finished: nothing kept, the run removed.
+    nothing_kept = False
     try:
         with computing(run_folder):
             try:
@@ -168,20 +171,23 @@ def run_line(
                 kept = stopped.kept if isinstance(stopped.kept, tuple) else ()
                 done = tuple(one for one in kept if isinstance(one, WindowOutcome))
                 if not any(window.status == "succeeded" for window in done):
-                    raise Stopped() from None  # no window finished: nothing to keep
+                    nothing_kept = True
+                    raise Stopped() from None
                 raise Stopped(written(records, done, ended="stopped")) from None
             except RunFailed as failed:
-                error = write_error_log(failed.error, run_folder)
-                written(records, failed.kept, ended="failed", error=error)
+                if failed.kept:
+                    error = write_error_log(failed.error, run_folder)
+                    written(records, failed.kept, ended="failed", error=error)
+                else:
+                    nothing_kept = True
                 raise failed.error from None
-            except Exception as exc:  # as it starts, or in the records' stage: no window yet
-                written(records, (), ended="failed", error=write_error_log(exc, run_folder))
+            except Exception:  # as it starts, or in the records' stage: no window yet
+                nothing_kept = True
                 raise
             return written(records, outcomes, ended="completed")
-    except Stopped as stopped:
-        if stopped.kept is None:
+    finally:
+        if nothing_kept:  # its lock let go first
             shutil.rmtree(run_folder, ignore_errors=True)
-        raise
 
 
 class RunFailed(Exception):
@@ -326,13 +332,14 @@ def process_windows(
     (measure_window: its reports beside its units).
 
     A window that uses a record that failed fails at once, with the record's error. The units the
-    cache holds (caching.CACHE, when its caller set one) are taken from it, and those made are
-    kept in it. Each window's outcome is told to `on_window_finished` as it finishes (one that
-    failed before it ran or came from the cache too), before `on_progress` counts it. `stop`, once
-    set, stops them at once: the windows not finished undone (a folder this call made, removed),
-    Stopped raised with the outcomes of those that finished; the loop failing itself (a window's
-    failure is its outcome), the same, RunFailed raised. The workers start in the run's folder
-    (start_worker): folders given relative are read from where the caller stands.
+    cache holds (caching.CACHE, when its caller set one) are taken from it, and those made are kept
+    in it. Each window's outcome is told to `on_window_finished` as it finishes (one that failed
+    before it ran or came from the cache too), before `on_progress` counts it, which is told first
+    that none is done. `stop`, once set, stops them at once: the windows not finished undone (a
+    folder this call made, removed), Stopped raised with the outcomes of those that finished; the
+    loop failing itself (a window's failure is its outcome), the same, RunFailed raised. The
+    workers start in the run's folder (start_worker): folders given relative are read from where
+    the caller stands.
     """
     run_folder = run_folder.resolve()
     records_folder = (records_folder or run_folder / RECORDS_FOLDER).resolve()
@@ -346,7 +353,11 @@ def process_windows(
         outcomes.append(outcome)
         if on_window_finished is not None:
             on_window_finished(outcome)
+        if on_progress is not None:
+            on_progress(len(outcomes), len(windows))
 
+    if on_progress is not None:  # the windows known before any is taken or made
+        on_progress(0, len(windows))
     one_thread_each()  # the workers are the cores the run takes
     with ProcessPoolExecutor(
         max_workers=workers, initializer=start_worker, initargs=(run_folder,)
@@ -398,8 +409,6 @@ def process_windows(
                 )
                 futures[future] = (built, folder, created, key)
 
-            if on_progress is not None:
-                on_progress(len(outcomes), len(windows))
             for future in finished(executor, futures, stop):
                 built, folder, _, key = futures.pop(future)
                 staged = folder / STAGING
@@ -423,8 +432,6 @@ def process_windows(
                         max_distance_m=built.max_distance_m,
                     )
                 )
-                if on_progress is not None:
-                    on_progress(len(outcomes), len(windows))
         except Stopped:
             for _, folder, created, _ in futures.values():
                 undo(folder, created)

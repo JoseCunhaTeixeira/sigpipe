@@ -123,7 +123,8 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
         assert not (folder / STAGING).exists()
     # The windows that failed: said so, their files as they were.
     refused, unplaced = outcomes[1], outcomes[3]
-    assert "No curve of mode 0" in (refused.message or "")
+    # Said as the window's own, no folder named: the outcome names it.
+    assert refused.message == "No curve of mode 0 picked."
     for failed in (refused, unplaced):
         assert failed.traceback and failed.duration_s is None and failed.aside is None
         assert _as_it_was(tmp_path / failed.unit)
@@ -131,6 +132,23 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
     assert [(done, total) for done, total, _ in progress] == [(1, 4), (2, 4), (3, 4), (4, 4)]
     assert progress[0][2] == refused
     assert {outcome.unit for *_, outcome in progress} == set(units)
+
+
+def test_a_window_given_its_own_settings_is_inverted_with_them(tmp_path: Path) -> None:
+    # The second window's Vs up to 600 m/s and its chains shorter; the first the line's.
+    units = [_window(tmp_path, x) for x in (6.0, 8.0)]
+    wider = FixedLayers(
+        layers=tuple(layer.replace(max_shear_velocity_m_per_s=600.0) for layer in PRIOR.layers)
+    )
+    shorter = SAMPLING.replace(iteration_count=500)
+
+    invert_line(
+        tmp_path, units, PRIOR, SAMPLING, (0,), workers=2, own_settings={units[1]: (wider, shorter)}
+    )
+
+    first, second = (load_result(tmp_path / unit) for unit in units)
+    assert first is not None and (first.prior, first.sampling) == (PRIOR, SAMPLING)
+    assert second is not None and (second.prior, second.sampling) == (wider, shorter)
 
 
 def test_a_window_inverted_again_is_back_in_the_section(tmp_path: Path) -> None:

@@ -98,6 +98,15 @@ def test_linear_mid_position_splits_line_in_half() -> None:
     assert mid_m.z_m == pytest.approx(0.0)
 
 
+def test_a_lines_middle_is_free_of_float_noise() -> None:
+    # 0.4 + (0.8 - 0.4) / 2 is 0.6000000000000001 in floats: its place read, written and sent
+    # as 0.6, as the receivers' positions are.
+    receivers = (Coordinate(x_m=0.4, y_m=0.0, z_m=0.0), Coordinate(x_m=0.8, y_m=0.0, z_m=0.0))
+    acquisition = LinearAcquisition(source=receivers[0], receivers=receivers)
+
+    assert repr(acquisition.xmid_m) == "0.6"
+
+
 def test_xmid_matches_mid_position_x() -> None:
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),

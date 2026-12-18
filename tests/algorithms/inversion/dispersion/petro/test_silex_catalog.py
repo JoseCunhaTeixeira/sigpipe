@@ -23,6 +23,7 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     check_silex_model,
     list_bundled_silex_models,
     range_gaps,
+    range_gaps_text,
     resampled_velocities,
 )
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
@@ -136,16 +137,20 @@ def test_a_curve_is_checked_against_the_trained_range() -> None:
     covered = resampled_velocities(card, _curve(14.0, 48.0, 400.0, 220.0))
 
     assert covered.shape == card.frequencies_hz.shape
-    # 20% of the 35 Hz band on each end: a curve must reach 43 Hz. Each refusal names the band
-    # and the velocities the model was trained on.
+    # 20% of the 35 Hz band on each end: a curve must reach 43 Hz. Each refusal says how the
+    # curve falls outside the model's range, in words with the range's ends (range_gaps_text).
     with pytest.raises(
-        ValueError,
-        match=r"spans \[14, 40\] Hz\. Silex model "
-        rf"{GRAND_EST} was trained on \[15, 50\] Hz",
+        ValueError, match=rf"^Outside Silex model {GRAND_EST}'s range: ending below 43 Hz\.$"
     ):
         resampled_velocities(card, _curve(14.0, 40.0, 400.0, 220.0))
-    with pytest.raises(ValueError, match=r"velocities, .* was trained on \[193, 415\] m/s"):
+    with pytest.raises(
+        ValueError, match=rf"^Outside Silex model {GRAND_EST}'s range: faster than 459 m/s\.$"
+    ):
         resampled_velocities(card, _curve(14.0, 48.0, 900.0, 600.0))
+    assert range_gaps_text(card, ("starts_late", "ends_early")) == (
+        "starting above 22 Hz and ending below 43 Hz"
+    )
+    assert range_gaps_text(card, ("too_slow",)) == "slower than 148 m/s"
 
 
 def test_the_gaps_say_how_a_curve_falls_outside() -> None:

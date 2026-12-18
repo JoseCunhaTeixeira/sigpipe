@@ -880,6 +880,31 @@ def test_a_failed_run_keeps_the_windows_that_finished_and_says_why(
     assert not list(folder.rglob(".partial")) and not being_computed(folder)
 
 
+@pytest.mark.parametrize("stage", ["records", "windows"])
+def test_a_run_that_fails_before_any_window_finished_leaves_nothing(
+    records_folder: Path, processing_folder: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    def failing(*_arguments: object, **_keywords: object) -> None:
+        raise OSError("No space left on device")
+
+    # In the records' stage, or as the windows' loop starts.
+    if stage == "records":
+        monkeypatch.setattr("sigpipe.applications.line.runner.preprocess_records", failing)
+
+    # Its error raised, as a stopped run's nothing kept: no empty run to open.
+    with pytest.raises(OSError, match="No space left"):
+        run_synthetic_line(
+            records_folder,
+            processing_folder,
+            "shots",
+            ACTIVE,
+            workers=1,
+            on_progress=failing if stage == "windows" else None,
+        )
+
+    assert not list(processing_folder.glob("shots/*"))
+
+
 def test_a_run_stopped_before_any_window_leaves_nothing(
     records_folder: Path, processing_folder: Path
 ) -> None:

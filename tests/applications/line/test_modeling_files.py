@@ -89,7 +89,8 @@ def test_a_written_line_is_a_profile_sigpipe_reads(tmp_path: Path) -> None:
         assert record.source is not None
         assert (record.source.x_m, record.source.z_m) == (shot.position_m, 0.0)
         assert record.trace_count == 12 and record.sampling_frequency_hz == SAMPLING_FREQUENCY_HZ
-        assert record.duration_s == pytest.approx(0.5 - 1 / SAMPLING_FREQUENCY_HZ)
+        # From 0 to its duration, its last sample at it, as a record read from a file says.
+        assert record.duration_s == pytest.approx(0.5)
         assert record.trigger_time_s is None  # MiniSEED has no trigger header
     xs = [record.source.x_m for record in profile.records if record.source is not None]
     assert xs == sorted(xs)

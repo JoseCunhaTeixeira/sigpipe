@@ -313,8 +313,8 @@ def test_the_half_widths_are_each_peaks_alone() -> None:
 
 
 def test_an_images_measures_say_what_they_cover() -> None:
-    # Coherent below 30 Hz: under half the image's columns, from its lowest frequency, and under
-    # half the usable band within the image (10 to 60 Hz of 10 to 80).
+    # Coherent below 30 Hz: under half the image's columns, from its lowest frequency, and over
+    # under half the usable band within the image (10 to 29.5 Hz of 10 to 60, of 10 to 80).
     heights = np.where(FREQUENCIES_HZ < 30, 0.8, 0.05)
     report = measure_image(_image(_ridge(MODE_0) * heights[:, None]), ImageLimits(), (10.0, 80.0))
     measures = {measure.name: measure for measure in report.measures}
@@ -322,9 +322,22 @@ def test_an_images_measures_say_what_they_cover() -> None:
     assert report.coherent_band_hz == (5.0, 29.5) and report.usable_band_hz == (10.0, 60.0)
     assert not measures["coherent_columns"].passed
     assert not measures["band_at_min_frequency"].passed and measures["band_at_max_frequency"].passed
-    assert measures["band_fraction_of_usable"].value == 0.49
+    assert measures["band_fraction_of_usable"].value == 0.39
     assert not measures["band_fraction_of_usable"].passed
     assert all(measure.of == "image" and measure.over for measure in report.measures)
+
+
+def test_an_images_coherent_share_of_the_usable_band_is_at_most_all_of_it() -> None:
+    # Coherent over the whole image, its records usable from 10 to 40 Hz: all of that band, never
+    # more, however far beyond it the image is coherent.
+    report = measure_image(_image(_ridge(MODE_0) * 0.8), ImageLimits(), (10.0, 40.0))
+    measures = {measure.name: measure for measure in report.measures}
+
+    assert report.coherent_band_hz is not None
+    low_hz, high_hz = report.coherent_band_hz
+    assert high_hz - low_hz > 30.0
+    assert measures["band_fraction_of_usable"].value == 1.0
+    assert report.coherent_band_fraction == 1.0
 
 
 def test_an_image_without_a_coherent_column_leaves_its_edges_unknown() -> None:

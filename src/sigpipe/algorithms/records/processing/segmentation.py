@@ -1,13 +1,7 @@
-"""A record cut into segments of one length; call slice_segments (segment_sample_count: a
+"""A record cut into segments of one length; call slice_segments (span_sample_count: a
 segment's samples)."""
 
-from sigpipe.objects.records.stream import Stream, time_margin_s
-
-
-def segment_sample_count(segment_duration_s: float, sampling_frequency_hz: float) -> int:
-    """The samples of a segment `segment_duration_s` long at `sampling_frequency_hz`, from its
-    first to its last: its duration's nearest whole number of samples, plus one."""
-    return round(segment_duration_s * sampling_frequency_hz) + 1
+from sigpipe.objects.records.stream import Stream, span_sample_count, time_margin_s
 
 
 def slice_segments(
@@ -18,7 +12,7 @@ def slice_segments(
 ) -> list[Stream]:
     """The segments of `stream`, `segment_duration_s` seconds long, one every `segment_step_s`
     seconds, as long as they fit in the record (to time_margin_s): each the same number of samples
-    at its sampling frequency (segment_sample_count), its start the sample nearest its time, so
+    at its sampling frequency (span_sample_count), its start the sample nearest its time, so
     that they stack whatever the step (0.375 s at 500 Hz is 187.5 samples). Each a record of its
     own: no arrivals, no trigger."""
     if segment_duration_s <= 0:
@@ -39,7 +33,7 @@ def slice_segments(
             f"and {record_duration_s} s."
         )
     # Samples after a segment's first.
-    length = segment_sample_count(segment_duration_s, stream.sampling_frequency_hz) - 1
+    length = span_sample_count(segment_duration_s, stream.sampling_frequency_hz) - 1
     segments: list[Stream] = []
     index = 0
     # Each start its step's multiple, not their sum: a sum of steps drifts (0.1 s 5_000 times).

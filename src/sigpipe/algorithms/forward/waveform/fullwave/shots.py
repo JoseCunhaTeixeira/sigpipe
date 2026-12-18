@@ -82,7 +82,13 @@ from sigpipe.objects.forward.wavelet import AnyWavelet, Wavelet
 from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
 from sigpipe.objects.grounds.velocity_model import VelocityModel
-from sigpipe.objects.records.stream import MotionQuantity, Stream, record_stream, time_margin_s
+from sigpipe.objects.records.stream import (
+    MotionQuantity,
+    Stream,
+    record_stream,
+    span_sample_count,
+    time_margin_s,
+)
 from sigpipe.running.tasks import ProgressCallback
 
 # A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
@@ -452,11 +458,12 @@ def shot_record(
     quantity: MotionQuantity,
 ) -> np.ndarray:
     """The record (receivers, samples; float64) of the shot at `source_position_m` (m along the
-    line) at `shot_time_s` (s) in it, `duration_s` (s) long at `sampling_frequency_hz`, of its
-    run's `seismograms` at its receivers (at `receiver_positions_m`, in their order; runs.simulate's,
-    of `wavelet`'s force): those across the shot their mirror's motion as `source_type`'s waves
-    mirror it where the run is `folded` (MIRROR_SIGNS), the run's end tapered out, the ground's
-    `quantity`, delayed to the shot's time."""
+    line) at `shot_time_s` (s) in it, from 0 to `duration_s` (s, its last sample's time, as a
+    read record's) at `sampling_frequency_hz`, of its run's `seismograms` at its receivers (at
+    `receiver_positions_m`, in their order; runs.simulate's, of `wavelet`'s force): those across
+    the shot their mirror's motion as `source_type`'s waves mirror it where the run is `folded`
+    (MIRROR_SIGNS), the run's end tapered out, the ground's `quantity`, delayed to the shot's
+    time."""
     traces = seismograms.astype(np.float64)
     if folded:  # the receivers across the shot read their mirror's motion
         vertical_sign, _ = MIRROR_SIGNS[source_type]
@@ -469,7 +476,7 @@ def shot_record(
     return _delayed(
         derivative(traces, TIME_DERIVATIVE_ORDERS[quantity], sampling_frequency_hz),
         shot_time_s - wavelet.lead_time_s,
-        round(duration_s * sampling_frequency_hz),
+        span_sample_count(duration_s, sampling_frequency_hz),
         sampling_frequency_hz,
     )
 

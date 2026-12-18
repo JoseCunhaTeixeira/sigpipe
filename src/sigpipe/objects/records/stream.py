@@ -30,6 +30,12 @@ def time_margin_s(sampling_frequency_hz: float) -> float:
     return TIME_MARGIN_IN_SAMPLES / sampling_frequency_hz
 
 
+def span_sample_count(duration_s: float, sampling_frequency_hz: float) -> int:
+    """The samples of a span `duration_s` long at `sampling_frequency_hz` (a record, a segment),
+    from its first to its last: its duration's nearest whole number of samples, plus one."""
+    return round(duration_s * sampling_frequency_hz) + 1
+
+
 def whole_sample_count(sample_count: float) -> int:
     """The whole samples in `sample_count` (a duration times a sampling frequency, a fraction of a
     record's samples): its floor, a count within TIME_MARGIN_IN_SAMPLES of a whole one being it

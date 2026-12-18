@@ -9,7 +9,6 @@ CUDA for NVIDIA's GPUs only, built for the generation named (as in a Docker buil
 GPU), else for this machine's GPU's (nvidia-smi says it), on which SPECFEM2D runs only
 plane-strain runs without C-PML: the others, the default C-PML's too, run on the CPU."""
 
-import os
 import shutil
 import subprocess
 import warnings
@@ -21,6 +20,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     SPECFEM2D_VERSION,
 )
 from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, Programs
+from sigpipe.running.workers import core_count
 
 BUILD_SCRIPT = Path(__file__).with_name("build.sh")
 DOCKERFILE = Path(__file__).with_name("Dockerfile")
@@ -144,7 +144,7 @@ def _build_here(version: str, commit: str, generation: str | None, folder: Path)
     command = [
         "bash", str(BUILD_SCRIPT), "--prefix", str(folder),
         "--version", version, "--commit", commit,
-        "--jobs", str(os.process_cpu_count() or 1),
+        "--jobs", str(core_count() or 1),
         *(["--cuda", generation] if generation else []),
     ]  # fmt: skip
     status = subprocess.run(command, check=False).returncode

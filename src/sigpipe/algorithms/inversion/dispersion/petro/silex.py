@@ -33,6 +33,7 @@ from .catalog import (
     VOCABULARY_FILE,
     check_silex_model,
     resampled_velocities,
+    silex_missing,
 )
 
 prepare_keras()  # before keras's first import: its backend, TensorFlow stood in for
@@ -41,11 +42,7 @@ try:
     import keras
     import keras_nlp  # noqa: F401  # pyright: ignore[reportUnusedImport]  import-only: registers keras-nlp's layers so keras.saving.load_model can resolve them
 except ModuleNotFoundError as error:
-    raise ModuleNotFoundError(
-        f"Silex needs {error.name}, which is not installed. Install sigpipe's silex extra with pip "
-        "install 'sigpipe[silex]' or uv sync --extra silex.",
-        name=error.name,
-    ) from error
+    raise silex_missing(error.name) from error
 
 
 class SilexModel(Model):
