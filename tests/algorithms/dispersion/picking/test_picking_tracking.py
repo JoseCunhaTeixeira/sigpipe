@@ -235,7 +235,12 @@ def test_mode_0_as_picked_is_its_kept_points_on_the_images_rows() -> None:
     assert np.isin(points.frequencies_hz, image.frequencies_hz).all()
     assert not ((points.frequencies_hz > 30.5) & (points.frequencies_hz < 35.5)).any()
     assert ((curve.frequencies_hz > 30.5) & (curve.frequencies_hz < 35.5)).any()
-    again = resample_wavelength(points, step_m=Picking().wavelength_step_m, along=True)
+    again = resample_wavelength(
+        points,
+        step_fraction=Picking().wavelength_step_fraction,
+        along=True,
+        min_point_count=Picking().min_point_count,
+    )
     assert again.frequencies_hz == pytest.approx(curve.frequencies_hz)
     assert again.velocities_m_per_s == pytest.approx(curve.velocities_m_per_s)
 
@@ -668,12 +673,12 @@ def test_nothing_is_kept_where_mode_0_is_below_the_search_floor() -> None:
 
 def test_a_clear_ridge_is_followed_into_the_aliasing_zone_by_default() -> None:
     # Down to one spacing: mode 0 followed on to 100 Hz (1.5 spacings), its curve to its last
-    # whole metre of wavelength, two spacings at 76 Hz, past where a search stopped at two
-    # spacings ends (3 m, at 52 Hz).
+    # wavelength of the 10 % grid, 1.1^5 m (1.6 spacings) at 93 Hz, past where a search stopped at
+    # two spacings ends (3 m, at 52 Hz).
     (curve,) = _curves(_shot([(mode_0, 1.0)], noise=0.3))
 
-    assert (curve.velocities_m_per_s / curve.frequencies_hz).min() == pytest.approx(2 * SPACING_M)
-    assert curve.frequencies_hz.max() > 70
+    assert (curve.velocities_m_per_s / curve.frequencies_hz).min() == pytest.approx(1.1**5)
+    assert curve.frequencies_hz.max() > 90
 
 
 @pytest.mark.parametrize("zero_hz_row", ["flat", "ridge"])
@@ -709,11 +714,12 @@ def test_the_curve_is_the_kept_points_over_wavelength() -> None:
     assert curve.mode == 0
     assert curve.velocity_stds_m_per_s is not None
     assert (curve.velocity_stds_m_per_s > 0).all()
-    # Like PAC's picks: one point per whole metre of wavelength, sorted by frequency.
+    # Like PAC's picks: one point a wavelength of the 10 % grid, each a whole power of 1.1 m, the
+    # next 10 % shorter, sorted by frequency.
     assert (np.diff(curve.frequencies_hz) > 0).all()
-    wavelengths_m = curve.velocities_m_per_s / curve.frequencies_hz
-    assert np.diff(wavelengths_m) == pytest.approx(-1.0, rel=1e-3)  # float32
-    assert wavelengths_m == pytest.approx(np.round(wavelengths_m), abs=1e-3)
+    steps = np.log(curve.velocities_m_per_s / curve.frequencies_hz) / np.log(1.1)
+    assert np.diff(steps) == pytest.approx(-1.0, rel=1e-3)  # float32
+    assert steps == pytest.approx(np.round(steps), abs=1e-3)
 
 
 def test_the_curve_follows_a_steep_branch_and_its_knee() -> None:
@@ -867,8 +873,9 @@ def test_a_maximum_under_the_noise_floor_does_not_pull_the_pick() -> None:
 
     (curve,) = _curves(image)
 
-    # Every column kept: from its first whole metre of wavelength (10.2 Hz) to its last (27 Hz).
-    assert curve.frequencies_hz.min() < 10.5 and curve.frequencies_hz.max() > 27
+    # Every column kept: from its longest wavelength of the 10 % grid (10.7 Hz) to its shortest
+    # (28 Hz), each a step from the band's ends.
+    assert curve.frequencies_hz.min() < 11 and curve.frequencies_hz.max() > 27
     assert curve.velocities_m_per_s == pytest.approx(mode_0(curve.frequencies_hz), rel=0.02)
 
 

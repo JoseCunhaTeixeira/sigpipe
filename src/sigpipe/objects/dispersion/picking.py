@@ -32,6 +32,15 @@ JUMP_SLOPE = 2.0
 # A point is on the data when its velocity is within this fraction of its column's brightest one:
 # the data, not the tracker's smoothing, drew it.
 ON_DATA_VELOCITY_FRACTION = 0.1
+# A picked curve is resampled over wavelength, each kept point this fraction longer than the one
+# before: the wavelengths (1 + fraction)^k m, k whole, every window's points on the same ones,
+# spread evenly along the curve's logarithm (Picking.wavelength_step_fraction's default); and the
+# finest such fraction, which a narrow curve keeps its fewest points at.
+WAVELENGTH_STEP_FRACTION = 0.1
+FINEST_STEP_FRACTION = 0.01
+# The fewest kept points a mode needs (Picking.min_point_count's default): a narrow curve is
+# resampled finer to keep them, a box's and a lasso's too.
+MIN_POINT_COUNT = 5
 
 
 class Box(Model):
@@ -165,12 +174,15 @@ class Picking(Model):
             "1 picks mode 0 only; above 1, each higher mode is searched above the one below."
         ),
     )
-    min_point_count: int = Field(default=5, ge=2, description="Fewest kept points a mode needs.")
-    wavelength_step_m: Finite = Field(
-        default=1.0,
-        ge=0.1,
-        description="m: the kept points are resampled over wavelength at this step; a pick "
-        "spanning few metres keeps more points with a finer one.",
+    min_point_count: int = Field(
+        default=MIN_POINT_COUNT, ge=2, description="Fewest kept points a mode needs."
+    )
+    wavelength_step_fraction: Finite = Field(
+        default=WAVELENGTH_STEP_FRACTION,
+        ge=FINEST_STEP_FRACTION,
+        description="The kept points are resampled over wavelength, each this fraction longer "
+        "than the one before (0.1: 10 %); a curve over a narrow band keeps more points with a "
+        "finer one, and is resampled finer where it would keep fewer than min_point_count.",
     )
     guide_points: tuple[tuple[float, float], ...] | None = Field(
         default=None,

@@ -22,6 +22,7 @@ from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.measures.limits import CurveLimits, ImageLimits
+from sigpipe.objects.measures.report import Measure
 
 ACQUISITION = LinearAcquisition(
     source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
@@ -568,8 +569,11 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     report = measure_curve(image, curve, CurveLimits())
 
     measures = {one.name: one for one in report.measures}
+    # Each point weighs the metres of wavelength it covers along the curve: 3, 6.5, 7.4, 3, 0.85
+    # and 0.5 m, 21.25 m in all; the aliased point's 0.5 m, the one beyond the reach 6.5 m.
+    assert measures["aliased_fraction"].value == pytest.approx(0.5 / 21.25, abs=ROUNDING)
+    assert measures["beyond_reach_fraction"].value == pytest.approx(6.5 / 21.25, abs=ROUNDING)
     for name in ("aliased_fraction", "beyond_reach_fraction"):
-        assert measures[name].value == 0.167
         over = measures[name].over
         assert measures[name].of == "curve" and over is not None
         assert over.startswith("the curve's 6 points")
@@ -578,6 +582,62 @@ def test_a_curves_points_past_the_images_lines_are_measured() -> None:
     assert not measures["aliased_fraction"].passed
     beyond = measures["beyond_reach_fraction"]
     assert beyond.passed and beyond.threshold is None and beyond.bound is None
+
+
+def test_a_curves_fractions_weigh_the_metres_of_wavelength_each_point_covers() -> None:
+    # Points doubling in wavelength, 64 m down to 2 m, the two longest on the air wave: each covers
+    # half the way to each neighbour, an end one as far out as in (32, 24, 12, 6, 3 and 2 m, 79 m
+    # in all). The air wave holds 56 of the 79 m, over the limit, though 2 of the 6 points.
+    wavelengths_m = 2.0 ** np.arange(6, 0, -1)
+    velocities_m_per_s = np.array([340.0, 340.0, 250.0, 200.0, 160.0, 150.0])
+
+    air_wave = _measured(_curve_of(wavelengths_m, velocities_m_per_s))["air_wave_fraction"]
+
+    assert air_wave.value == pytest.approx(56 / 79, abs=ROUNDING)
+    assert not air_wave.passed
+
+
+def test_a_curve_picked_every_metre_has_its_fractions_counted_by_its_points() -> None:
+    # Every metre of wavelength, as picks were: each point covers 1 m, so 6 of the 18 points on the
+    # air wave hold a third of the curve, as counted then.
+    wavelengths_m = np.arange(20.0, 2.0, -1.0)
+    velocities_m_per_s = np.where(wavelengths_m >= 15, 340.0, 320.0 * np.sqrt(wavelengths_m / 14))
+
+    air_wave = _measured(_curve_of(wavelengths_m, velocities_m_per_s))["air_wave_fraction"]
+
+    assert air_wave.value == pytest.approx(6 / 18, abs=ROUNDING)
+
+
+# The rounding of a saved fraction, to the thousandth.
+ROUNDING = 5e-4
+
+
+def _curve_of(wavelengths_m: np.ndarray, velocities_m_per_s: np.ndarray) -> DispersionCurve:
+    """Mode 0 at `velocities_m_per_s` and `wavelengths_m`, under ACQUISITION."""
+    return DispersionCurve(
+        frequencies_hz=velocities_m_per_s / wavelengths_m,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
+    )
+
+
+def _measured(curve: DispersionCurve) -> dict[str, Measure]:
+    """`curve`'s measures by name, on a flat image from 1 to 100 Hz."""
+    frequencies_hz = np.arange(1.0, 101.0)
+    image = DispersionImage(
+        energies=np.full((frequencies_hz.size, VELOCITIES_M_PER_S.size), 0.5),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=VELOCITIES_M_PER_S,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=ACQUISITION,
+        position=ACQUISITION.mid_position_m,
+    )
+    return {one.name: one for one in measure_curve(image, curve, CurveLimits()).measures}
 
 
 def test_a_curve_is_measured_only_on_an_image_of_its_kind() -> None:

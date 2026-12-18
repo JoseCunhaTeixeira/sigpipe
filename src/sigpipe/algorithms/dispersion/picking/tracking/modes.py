@@ -55,8 +55,9 @@ def pick_modes(
     Mode 0 is picked along the image's ridges as chains of its peaks (_chained); with a guide,
     along the guide's corridor. Each higher mode is searched above the corridor of the one below
     it, then its pick goes on past its run's ends as far as its ridge does, its kept points picked
-    as a lasso drawn along its corridor picks them. Each curve is resampled over wavelength every
-    `wavelength_step_m` metres; not `resampled`, it is its points as picked, one on each of the
+    as a lasso drawn along its corridor picks them. Each curve is resampled over wavelength, each
+    point `wavelength_step_fraction` longer than the one before (finer where it would keep fewer
+    than `min_point_count`); not `resampled`, it is its points as picked, one on each of the
     image's rows it kept (a pick as made: what its measures read, measure_pick). The search stops at the first mode with fewer than
     `min_point_count` kept points, or whose kept points have a median coherence under
     `min_mode_ratio` times the noise floor. With a lasso
@@ -151,7 +152,8 @@ def pick_modes(
                 else tracked.peak_velocities_m_per_s
             ),
             number,
-            picking.wavelength_step_m if resampled else None,
+            picking.wavelength_step_fraction if resampled else None,
+            picking.min_point_count,
         )
         if curve is not None:
             curves.append(curve)
@@ -1264,8 +1266,10 @@ def _lassoed(
     """Mode 0 picked inside the picking's lasso as pick_lasso picks, within the search bounds
     `start` to `stop`: each column's brightest peak inside, cleaned, kept where it reaches the
     noise floor as the tracker's points must (min_point_ratio), none where the lasso's edge cuts
-    a ridge still rising there; its curve resampled every wavelength_step_m metres of wavelength
-    (None when under 2 of its points stay inside), or not `resampled` its points as picked. With where the next mode is searched from,
+    a ridge still rising there; its curve resampled over wavelength, each point
+    wavelength_step_fraction longer than the one before, finer where it would keep fewer than
+    min_point_count (None when under 2 of its points stay inside), or not `resampled` its points
+    as picked. With where the next mode is searched from,
     above the lasso's top; None when the lasso holds fewer than 2 such peaks."""
     lasso_vertices = picking.lasso_vertices or ()
     grid_m_per_s = image.velocities_m_per_s
@@ -1285,7 +1289,15 @@ def _lassoed(
     above = np.full_like(start, grid_m_per_s.size)
     above[span] = np.where(within.any(axis=1), last + 1, grid_m_per_s.size)
     curve = (
-        lasso_curve(image, rows, picked, lasso_vertices, 0, picking.wavelength_step_m)
+        lasso_curve(
+            image,
+            rows,
+            picked,
+            lasso_vertices,
+            0,
+            picking.wavelength_step_fraction,
+            picking.min_point_count,
+        )
         if resampled
         else curve_from_picks(image, image.frequencies_hz[rows], picked, 0)
     )
@@ -1297,12 +1309,18 @@ def _curve(
     frequencies_hz: np.ndarray,
     velocities_m_per_s: np.ndarray,
     number: int,
-    step_m: float | None,
+    step_fraction: float | None,
+    min_point_count: int,
 ) -> DispersionCurve | None:
     """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks):
-    labelled mode <n>, resampled over wavelength every `step_m` metres, along the curve where its
-    wavelength turns back; the points themselves without a step (None)."""
+    labelled mode <n>, resampled over wavelength, each point `step_fraction` longer than the one
+    before (finer where it would keep fewer than `min_point_count`), along the curve where its
+    wavelength turns back; the points themselves without a fraction (None)."""
     if frequencies_hz.size < 2:
         return None
     curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number)
-    return curve if step_m is None else resample_wavelength(curve, step_m=step_m, along=True)
+    if step_fraction is None:
+        return curve
+    return resample_wavelength(
+        curve, step_fraction=step_fraction, along=True, min_point_count=min_point_count
+    )

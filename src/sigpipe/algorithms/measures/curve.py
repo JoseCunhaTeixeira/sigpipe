@@ -123,12 +123,16 @@ def measure_curve(
     # REACHED_WAVELENGTH_IN_WINDOW_LENGTHS window lengths (beyond the window's reach) are measured
     # only: a pick following its ridge there is fine, its uncertainties grow with the wavelength.
     # A point on a limit is within it (WAVELENGTH_MARGIN_FRACTION).
+    # Each fraction weighs a point by the metres of wavelength it covers (_metres_covered): what
+    # its limit was set on, whatever the curve's spacing.
+    covered_m = _metres_covered(frequencies_hz, wavelengths_m)
+    weighed = f"{points}, by the metres of wavelength each covers"
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
-    aliased_fraction = float(np.mean(aliased)) if point_count else None
+    aliased_fraction = _fraction_covered(aliased, covered_m)
     max_wavelength_m = longest_reached_wavelength(image.acquisition)
     beyond_reach = _past(wavelengths_m, max_wavelength_m or None, below=False)
-    beyond_reach_fraction = float(np.mean(beyond_reach)) if point_count else None
+    beyond_reach_fraction = _fraction_covered(beyond_reach, covered_m)
     measures += [
         Measure(
             name="aliased_fraction",
@@ -139,7 +143,7 @@ def measure_curve(
             passed=not aliased.any(),
             unit="",
             of="curve",
-            over=f"{points}: under twice the receiver spacing"
+            over=f"{weighed}: under twice the receiver spacing"
             + (f", {number_text(min_wavelength_m)} m" if min_wavelength_m else ""),
         ),
         Measure(
@@ -149,7 +153,7 @@ def measure_curve(
             passed=True,
             unit="",
             of="curve",
-            over=f"{points}: over {REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} window lengths"
+            over=f"{weighed}: over {REACHED_WAVELENGTH_IN_WINDOW_LENGTHS:g} window lengths"
             + (f", {max_wavelength_m:.3g} m" if max_wavelength_m else ""),
         ),
         Measure(
@@ -182,10 +186,8 @@ def measure_curve(
         slid = slide_of(sorted_frequencies_hz, sorted_velocities_m_per_s)
         largest_jump = max(step, slid.rise if slid is not None else 0.0)
     low_m_per_s, high_m_per_s = limits.air_wave_band_m_per_s
-    air_wave_fraction = (
-        float(np.mean((velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s)))
-        if point_count
-        else None
+    air_wave_fraction = _fraction_covered(
+        (velocities_m_per_s >= low_m_per_s) & (velocities_m_per_s <= high_m_per_s), covered_m
     )
     # Normal dispersion: velocity rising with wavelength.
     wavelength_trend_ratio = (
@@ -237,7 +239,7 @@ def measure_curve(
             passed=air_wave_fraction is None or air_wave_fraction <= limits.max_air_wave_fraction,
             unit="",
             of="curve",
-            over=f"{points}: at {low_m_per_s:g}-{high_m_per_s:g} m/s",
+            over=f"{weighed}: at {low_m_per_s:g}-{high_m_per_s:g} m/s",
         ),
         Measure(
             name="trend",
@@ -302,6 +304,29 @@ def measure_curve(
 # metre, a curve can hold a point at exactly twice a 1.5 m spacing, which rounding puts a hair
 # under, or two points at one wavelength a hair apart.
 WAVELENGTH_MARGIN_FRACTION = 1e-5
+
+
+def _metres_covered(frequencies_hz: np.ndarray, wavelengths_m: np.ndarray) -> np.ndarray:
+    """The metres of wavelength each point of a curve covers along it, in frequency order: half
+    the way to each neighbour, an end point as far out as in, so points every metre cover 1 m
+    each. All alike where they cover none: a single point, or all at one wavelength."""
+    covered_m = np.ones(wavelengths_m.size)
+    if wavelengths_m.size < 2:
+        return covered_m
+    by_frequency = np.argsort(frequencies_hz, kind="stable")
+    gaps_m = np.abs(np.diff(wavelengths_m[by_frequency].astype(float)))
+    covered_m[by_frequency] = np.concatenate(
+        ([gaps_m[0]], (gaps_m[:-1] + gaps_m[1:]) / 2, [gaps_m[-1]])
+    )
+    return covered_m if covered_m.sum() > 0 else np.ones(wavelengths_m.size)
+
+
+def _fraction_covered(within: np.ndarray, covered_m: np.ndarray) -> float | None:
+    """The fraction of a curve's points `within`, each weighing the metres `covered_m` it covers;
+    None for a curve with no point."""
+    if not within.size:
+        return None
+    return float(covered_m[within].sum() / covered_m.sum())
 
 
 def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:

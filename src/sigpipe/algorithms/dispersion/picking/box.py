@@ -18,7 +18,7 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionImage,
     mode_name,
 )
-from sigpipe.objects.dispersion.picking import Box
+from sigpipe.objects.dispersion.picking import MIN_POINT_COUNT, Box
 
 
 def pick_box(
@@ -27,7 +27,8 @@ def pick_box(
     """The curves of `boxes`' modes picked on `image`, each the per-frequency maximum of its
     energies within its box's bounds (Box: Hz, m/s, m; None for none): the brightest peak of each
     column within them (brightest_peaks), so that a column whose ridge a bound cuts gives no pick;
-    resampled over wavelength run by run when `resample_over_wavelength` (resample_runs).
+    resampled over wavelength run by run when `resample_over_wavelength` (resample_runs, a narrow
+    curve finer to keep MIN_POINT_COUNT points).
 
     A box's modeled curve restricts its search to a band around it: at each frequency, only
     velocities within its margin of the modeled curve's own velocity there are eligible. Use it
@@ -105,6 +106,10 @@ def pick_box(
         picked_frequencies_hz = frequencies_hz[rows]
         picked_velocities_m_per_s = clean_picks(picked_frequencies_hz, peaks)
         picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, box.mode)
-        picked_curves.append(resample_runs(picked, rows) if resample_over_wavelength else picked)
+        picked_curves.append(
+            resample_runs(picked, rows, min_point_count=MIN_POINT_COUNT)
+            if resample_over_wavelength
+            else picked
+        )
 
     return DispersionCurves(curves=tuple(picked_curves)) if picked_curves else None

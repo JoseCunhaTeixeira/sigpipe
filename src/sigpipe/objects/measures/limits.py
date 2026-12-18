@@ -236,7 +236,10 @@ class CurveLimits(Model):
         default=(330.0, 345.0), description="m/s, where the air wave sits"
     )
     max_air_wave_fraction: Positive = Field(
-        default=0.5, le=1, description="Fraction of the points in the air wave's band, at most."
+        default=0.5,
+        le=1,
+        description="Fraction of the curve in the air wave's band, at most, each point weighing "
+        "the metres of wavelength it covers.",
     )
     min_point_count: int = Field(
         default=4,

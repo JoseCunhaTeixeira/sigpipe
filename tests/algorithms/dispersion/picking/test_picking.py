@@ -24,12 +24,14 @@ from sigpipe.objects.dispersion.dispersion import (
     DispersionImage,
     VelocityType,
 )
-from sigpipe.objects.dispersion.picking import Box, Picking
+from sigpipe.objects.dispersion.picking import FINEST_STEP_FRACTION, Box, Picking
 from sigpipe.objects.measures.limits import CurveLimits
 
 FREQUENCIES_HZ = np.linspace(5.0, 50.0, 46, dtype=np.float32)
 VELOCITIES_M_PER_S = np.linspace(50.0, 800.0, 751, dtype=np.float32)
 TRUE_VELOCITIES_M_PER_S = 150.0 + 450.0 * np.exp(-(FREQUENCIES_HZ - 5.0) / 10.0)
+# How far, as a fraction, a resampled wavelength may lie off its grid's and be on it.
+GRID_MARGIN = 1e-9
 
 
 @pytest.fixture
@@ -282,7 +284,9 @@ def test_the_trackers_lasso_picks_as_the_lasso_picker_none_where_its_edge_cuts_t
     lasso_vertices = _cut_lasso()
 
     picked = pick_modes(steep, Picking(lasso_vertices=tuple(lasso_vertices)))
-    finer = pick_modes(steep, Picking(lasso_vertices=tuple(lasso_vertices), wavelength_step_m=0.5))
+    finer = pick_modes(
+        steep, Picking(lasso_vertices=tuple(lasso_vertices), wavelength_step_fraction=0.05)
+    )
     frequencies_hz, velocities_m_per_s = _mode_0(pick_lasso(steep, lasso_vertices, 0))
 
     assert picked is not None and finer is not None
@@ -368,38 +372,45 @@ def test_a_curve_whose_wavelength_turns_back_is_resampled_along_it() -> None:
         position=None,
     )
 
-    resampled = resample_wavelength(curve, step_m=0.5, along=True)
+    resampled = resample_wavelength(curve, step_fraction=0.05, along=True)
 
     np.testing.assert_allclose(
         resampled.velocities_m_per_s, course(resampled.frequencies_hz.astype(float)), rtol=0.01
     )
-    # 13.5 to 15 m met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
+    # 1.05^54 m (13.95 m) met on the flat stretch under 15 Hz, on the rise, and above 20 Hz.
     wavelengths_m = resampled.velocities_m_per_s / resampled.frequencies_hz
-    assert np.count_nonzero(np.isclose(wavelengths_m, 14.0, atol=1e-3)) == 3
+    assert np.count_nonzero(np.isclose(wavelengths_m, 1.05**54, atol=1e-3)) == 3
     # Not along it (the tracker's resampling): one point a
     # wavelength, as before.
-    sorted_once = resample_wavelength(curve, step_m=0.5)
+    sorted_once = resample_wavelength(curve, step_fraction=0.05)
     assert (
         np.unique(np.round(sorted_once.velocities_m_per_s / sorted_once.frequencies_hz, 6)).size
         == sorted_once.frequencies_hz.size
     )
 
 
+# Two wavelengths of the 10 % grid, the next a step longer.
+GRID_12_M, GRID_13_M = 1.1**26, 1.1**27
+
+
 @pytest.mark.parametrize(
     "turn_m_per_s",
-    # 13 m at 3.3 Hz a hair long, at 3.7 Hz a hair short: as float32 keeps 42.9 and 48.1 m/s.
-    [(3.3, float(np.float32(42.9))), (3.7, float(np.float32(48.1)))],
+    # 1.1^27 m at 3.3 Hz a hair long, at 3.7 Hz a hair short: as float32 keeps its velocities.
+    [(3.3, float(np.float32(GRID_13_M * 3.3))), (3.7, float(np.float32(GRID_13_M * 3.7)))],
     ids=["a hair long", "a hair short"],
 )
 def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
     turn_m_per_s: tuple[float, float],
 ) -> None:
-    # 12 m, 13 m to float noise, 12 m again: each wavelength met on its way, 13 m once at the turn.
+    # 1.1^26 m, 1.1^27 m to float noise, 1.1^26 m again: each wavelength met on its way, 1.1^27 m
+    # once at the turn.
     turn_hz, turn_velocity_m_per_s = turn_m_per_s
     frequencies_hz = np.array([3.0, turn_hz, turn_hz + 0.3])
     curve = DispersionCurve(
         frequencies_hz=frequencies_hz,
-        velocities_m_per_s=np.array([36.0, turn_velocity_m_per_s, 12.0 * (turn_hz + 0.3)]),
+        velocities_m_per_s=np.array(
+            [GRID_12_M * 3.0, turn_velocity_m_per_s, GRID_12_M * (turn_hz + 0.3)]
+        ),
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
@@ -410,18 +421,22 @@ def test_a_curve_turning_back_on_a_wavelength_to_float_noise_meets_it_once(
         position=None,
     )
 
-    resampled = resample_wavelength(curve, step_m=1.0, along=True)
+    resampled = resample_wavelength(curve, step_fraction=0.1, along=True)
 
-    np.testing.assert_allclose(resampled.wavelengths_m, [12.0, 13.0, 12.0], atol=1e-5)
+    np.testing.assert_allclose(
+        resampled.wavelengths_m, [GRID_12_M, GRID_13_M, GRID_12_M], rtol=1e-6
+    )
 
 
 def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_with_its_velocity() -> (
     None
 ):
-    # 4 m at 10 Hz and again at 12.5 Hz, the curve's shortest wavelength, on the 1 m grid.
+    # 1.1^14 m at 16 Hz and again at 32 Hz, the curve's shortest wavelength, on the 10 % grid
+    # (frequencies by powers of 2: each point's wavelength exactly its grid's).
+    frequencies_hz = np.array([4.0, 8.0, 16.0, 32.0])
     curve = DispersionCurve(
-        frequencies_hz=np.array([5.0, 8.0, 10.0, 12.5]),
-        velocities_m_per_s=np.array([50.0, 48.0, 40.0, 50.0]),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=1.1 ** np.array([20.0, 16.0, 14.0, 14.0]) * frequencies_hz,
         velocity_stds_m_per_s=np.array([20.0, 12.0, 8.0, 6.0]),
         wave_type="rayleigh",
         velocity_type="phase",
@@ -430,15 +445,61 @@ def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_wi
         position=None,
     )
 
-    resampled = resample_wavelength(curve, step_m=1.0)
+    resampled = resample_wavelength(curve, step_fraction=0.1)
 
-    # At 4 m the velocity and its uncertainty both the 12.5 Hz point's, none undefined.
-    np.testing.assert_allclose(resampled.wavelengths_m, [10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0])
+    # At 1.1^14 m the velocity and its uncertainty both the 32 Hz point's, none undefined.
+    np.testing.assert_allclose(resampled.wavelengths_m, 1.1 ** np.arange(20.0, 13.0, -1.0))
     assert resampled.velocity_stds_m_per_s is not None
     np.testing.assert_allclose(
         resampled.velocity_stds_m_per_s, [20.0, 18.0, 16.0, 14.0, 12.0, 9.0, 6.0]
     )
-    assert resampled.frequencies_hz[-1] == pytest.approx(12.5)
+    assert resampled.frequencies_hz[-1] == pytest.approx(32.0)
+
+
+def _flat(min_wavelength_m: float, max_wavelength_m: float) -> DispersionCurve:
+    """A curve at 200 m/s from `min_wavelength_m` to `max_wavelength_m`, densely picked."""
+    frequencies_hz = np.linspace(200.0 / max_wavelength_m, 200.0 / min_wavelength_m, 400)
+    return DispersionCurve(
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=np.full(frequencies_hz.size, 200.0),
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=None,
+        position=None,
+    )
+
+
+def test_a_curve_is_resampled_at_a_fixed_ratio_of_wavelength() -> None:
+    resampled = resample_wavelength(_flat(2.0, 34.0), step_fraction=0.1)
+
+    # Each a whole power of 1.1 m, the next 1.1 times longer: every such power from 2 to 34 m.
+    wavelengths_m = np.sort(resampled.wavelengths_m)
+    np.testing.assert_allclose(wavelengths_m[1:] / wavelengths_m[:-1], 1.1, rtol=GRID_MARGIN)
+    powers_m = [1.1**k for k in range(60) if 2.0 <= 1.1**k <= 34.0]
+    np.testing.assert_allclose(wavelengths_m, powers_m, rtol=GRID_MARGIN)
+
+
+def test_every_window_s_points_share_the_wavelength_grid() -> None:
+    near, far = resample_wavelength(_flat(2.0, 34.0)), resample_wavelength(_flat(5.0, 50.0))
+
+    shared_m = [one for one in near.wavelengths_m if 5.0 <= one <= 34.0]
+    assert shared_m
+    for wavelength_m in shared_m:
+        assert np.min(np.abs(far.wavelengths_m - wavelength_m)) <= GRID_MARGIN * wavelength_m
+
+
+def test_a_narrow_curve_keeps_the_picking_s_fewest_points() -> None:
+    # 20 to 28 m holds 3 wavelengths 10 % apart: resampled finer, 5 points at least.
+    assert resample_wavelength(_flat(20.0, 28.0), step_fraction=0.1).frequencies_hz.size == 3
+
+    narrow = resample_wavelength(_flat(20.0, 28.0), step_fraction=0.1, min_point_count=5)
+
+    wavelengths_m = np.sort(narrow.wavelengths_m)
+    ratios = wavelengths_m[1:] / wavelengths_m[:-1]
+    assert wavelengths_m.size >= 5
+    np.testing.assert_allclose(ratios, ratios[0], rtol=GRID_MARGIN)
+    assert ratios[0] - 1 >= FINEST_STEP_FRACTION - GRID_MARGIN
 
 
 def test_resolvable_wavelengths_follow_the_ground() -> None:

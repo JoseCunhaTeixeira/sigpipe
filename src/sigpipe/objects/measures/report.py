@@ -147,11 +147,11 @@ class CurveReport(Report):
     wavelengths_m: Array | None = None
     min_wavelength_m: float | None = None  # λmin, twice the receiver spacing
     max_wavelength_m: float | None = None  # λmax, the window's reach
-    aliased_fraction: float | None = None  # fraction of the points under λmin
+    aliased_fraction: float | None = None  # fraction of the curve under λmin, by metres covered
     beyond_reach_fraction: float | None = None  # ...over λmax
     wavelength_ratio: float | None = None  # the longest wavelength over the shortest
     largest_jump: float | None = None  # the largest relative step to the next point (2 at least)
-    air_wave_fraction: float | None = None  # fraction of the points in the air wave's band
+    air_wave_fraction: float | None = None  # fraction in the air wave's band, by metres covered
     # Velocity against wavelength, rank correlation (3 points at least, neither flat).
     wavelength_trend_ratio: float | None = None
     # The velocities' uncertainty over the velocity, median over the points with one.
