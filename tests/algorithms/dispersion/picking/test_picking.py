@@ -492,6 +492,28 @@ def test_every_window_s_points_share_the_wavelength_grid() -> None:
         assert np.min(np.abs(far.wavelengths_m - wavelength_m)) <= GRID_MARGIN * wavelength_m
 
 
+def test_a_box_keeping_fewer_than_the_fewest_points_is_refused() -> None:
+    # A ridge at 200 m/s picked from 30 to 30.5 Hz: two columns, under 2 % of wavelength apart,
+    # fewer points than a mode needs even at the finest step.
+    frequencies_hz = np.arange(5.0, 50.5, 0.5)
+    velocities_m_per_s = np.arange(50.0, 801.0, 1.0)
+    image = DispersionImage(
+        energies=np.exp(-(((velocities_m_per_s[None, :] - 200.0) / 15.0) ** 2)).repeat(
+            frequencies_hz.size, axis=0
+        ),
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        acquisition=None,
+        position=None,
+    )
+    box = Box(mode=0, min_frequency_hz=30.0, max_frequency_hz=30.5)
+
+    with pytest.raises(ValueError, match="too few"):
+        pick_box(image, [box], resample_over_wavelength=True)
+
+
 def test_a_narrow_curve_keeps_the_picking_s_fewest_points() -> None:
     # 20 to 28 m holds 3 wavelengths 10 % apart: resampled finer, 5 points at least.
     assert resample_wavelength(_flat(20.0, 28.0), step_fraction=0.1).frequencies_hz.size == 3

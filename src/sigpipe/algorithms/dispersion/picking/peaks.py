@@ -511,7 +511,7 @@ def lasso_curve(
     """The picks at `rows` as `mode`'s curve (curve_from_picks), resampled over wavelength run by
     run, each point `step_fraction` longer than the one before, finer where the curve would keep
     fewer than `min_point_count` (resample_runs), its points kept inside `lasso_vertices`; None
-    under 2.
+    where it keeps fewer than `min_point_count` even at the finest step (2 without it).
 
     Between two picks the resampling may step out of a lasso drawn close to the ridge, and the
     smoothing move a pick at its edge: the curve keeps the points inside the lasso."""
@@ -525,7 +525,7 @@ def lasso_curve(
     kept = lasso.contains_points(
         np.column_stack([resampled.frequencies_hz, resampled.velocities_m_per_s])
     )
-    if np.count_nonzero(kept) < 2:
+    if np.count_nonzero(kept) < max(min_point_count or 2, 2):
         return None
     return resampled.replace(
         frequencies_hz=resampled.frequencies_hz[kept],

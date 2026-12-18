@@ -37,7 +37,7 @@ def pick_box(
     so nothing is picked there.
 
     None when no box is given. ValueError for a box leaving its mode fewer than 2 frequencies to
-    pick.
+    pick, or, resampled, fewer than MIN_POINT_COUNT points even at the finest step.
     """
     frequencies_hz = image.frequencies_hz
     velocities_m_per_s = image.velocities_m_per_s
@@ -106,10 +106,16 @@ def pick_box(
         picked_frequencies_hz = frequencies_hz[rows]
         picked_velocities_m_per_s = clean_picks(picked_frequencies_hz, peaks)
         picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, box.mode)
-        picked_curves.append(
-            resample_runs(picked, rows, min_point_count=MIN_POINT_COUNT)
-            if resample_over_wavelength
-            else picked
-        )
+        if not resample_over_wavelength:
+            picked_curves.append(picked)
+            continue
+        resampled = resample_runs(picked, rows, min_point_count=MIN_POINT_COUNT)
+        if resampled.frequencies_hz.size < MIN_POINT_COUNT:
+            raise ValueError(
+                f"{named}: the bounds keep only {resampled.frequencies_hz.size} points of the "
+                f"curve, too few (at least {MIN_POINT_COUNT}). Widen the frequencies, velocities, "
+                "wavelengths or the modeled velocity margin."
+            )
+        picked_curves.append(resampled)
 
     return DispersionCurves(curves=tuple(picked_curves)) if picked_curves else None

@@ -3,6 +3,8 @@ chains, the model, the soil column), what it covers, and the limits it is judged
 
 from typing import Literal
 
+import pytest
+
 from sigpipe.algorithms.measures.model import measure_model
 from sigpipe.algorithms.measures.soil import measure_soil
 from sigpipe.objects.inversion.inversion import ModelName
@@ -149,6 +151,17 @@ def test_when_the_data_choose_the_layers_the_acceptance_is_judged_in_its_band() 
     (depth_m,) = [one for one in report.measures if one.name == "informed_depth_m"]
     assert depth_m.passed and not report.informed
     assert depth_m.threshold is None and depth_m.bound is None
+
+
+def test_when_the_data_choose_the_layers_their_contrast_is_reported_not_judged() -> None:
+    # The chains chose how many layers: two alike in the layered median are not one layer too
+    # many, as where the layers are given.
+    report = measure_model(_measures(), ModelLimits(), depth_m=10.0, free=True)
+
+    (contrast,) = [one for one in report.measures if one.name == "contrast"]
+    assert contrast.value == 0.033 and contrast.passed
+    assert contrast.threshold is None and contrast.bound is None
+    assert report.least_contrast == pytest.approx(0.033, abs=1e-3)
 
 
 def test_a_soil_columns_fit_is_judged_by_band_and_its_water_table_reported() -> None:

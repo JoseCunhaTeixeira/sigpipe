@@ -20,7 +20,7 @@ def pick_lasso(
     rising there; the curve cleaned (outliers replaced, then smoothed: clean_picks) and
     resampled over wavelength run by run (resample_runs: nothing made up across a gap in the
     picks; a narrow curve finer, to keep MIN_POINT_COUNT points), its points kept inside the
-    lasso."""
+    lasso. ValueError where fewer than MIN_POINT_COUNT stay, as a mode the tracker picks."""
     if len(lasso_vertices) < 3:
         raise ValueError("lasso_vertices must have at least 3 points")
 

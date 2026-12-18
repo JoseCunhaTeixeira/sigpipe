@@ -482,7 +482,8 @@ def measure_model(
     model_depth_m; `free`, the data chose its layers) measured against `limits`, each measure
     saying what it covers: the monitored model's fit by band and the layered median's (the
     fit), the chains' agreement, samples, acceptance and bounds (the chains), the depth informed
-    and the layers' contrast (the model). One definition for whoever reads them."""
+    and the layers' contrast (the model; both reported with no limit where the data chose the
+    layers). One definition for whoever reads them."""
     monitored, layered = measures.fits[0], measures.fits[1]
     result = band_measures(
         monitored,
@@ -621,14 +622,15 @@ def measure_model(
             "may reach",
         )
     )
+    # Nor two alike layers of the layered median one too many: the chains chose how many.
     result.append(
         Measure(
             name="contrast",
             kind="fraction",
             value=None if contrast is None else round(contrast[0], 3),
-            threshold=round(limits.min_contrast, 3),
-            bound="min",
-            passed=contrast is None or contrast[0] >= limits.min_contrast,
+            threshold=None if free else round(limits.min_contrast, 3),
+            bound=None if free else "min",
+            passed=free or contrast is None or contrast[0] >= limits.min_contrast,
             unit="",
             of="model",
             over=f"the layered median's {len(measures.layered_shear_velocities_m_per_s)} layers: "

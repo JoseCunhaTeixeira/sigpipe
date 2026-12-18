@@ -171,6 +171,15 @@ def test_a_lasso_too_small_is_refused(image: DispersionImage) -> None:
         pick_lasso(image, [(10.0, 200.0), (10.0, 300.0), (10.0, 250.0)], 0)
 
 
+def test_a_lasso_keeping_fewer_than_the_fewest_points_is_refused(image: DispersionImage) -> None:
+    # A strip across the ridge, 30 to 30.5 Hz: two columns, under 3 % of wavelength apart, fewer
+    # points than a mode needs even at the finest step.
+    strip = [(29.9, 100.0), (29.9, 260.0), (30.6, 260.0), (30.6, 100.0)]
+
+    with pytest.raises(ValueError, match="Too few of the curve's points"):
+        pick_lasso(image, strip, 0)
+
+
 def test_every_picker_runs_as_a_step(image: DispersionImage) -> None:
     upper = [
         (float(frequency_hz), float(velocity_m_per_s) + 60)
