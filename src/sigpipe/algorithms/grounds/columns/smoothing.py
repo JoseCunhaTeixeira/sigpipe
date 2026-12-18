@@ -6,6 +6,7 @@ sharp, close contrasts)."""
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
+from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 
@@ -29,10 +30,10 @@ def smoothed_column(
         for name, values in layers.items()
         if values is not None
     }
-    if depths_m[-1] < max_depth_m:
-        extra_depths_m = np.append(
-            np.arange(depths_m[-1] + depth_step_m, max_depth_m, depth_step_m), max_depth_m
-        )
+    if depths_m[-1] < max_depth_m - POSITION_MARGIN_M:
+        steps_m = np.arange(depths_m[-1] + depth_step_m, max_depth_m, depth_step_m)
+        # The steps short of the bottom by more than float noise, then the bottom, once.
+        extra_depths_m = np.append(steps_m[steps_m < max_depth_m - POSITION_MARGIN_M], max_depth_m)
         depths_m = np.concatenate((depths_m, extra_depths_m))
         profiles = {
             name: np.concatenate((profile, np.full(extra_depths_m.size, profile[-1])))

@@ -127,3 +127,10 @@ def test_a_runs_windows_are_those_its_manifest_lists(
     (killed / WINDOW_FILE).write_text("{}", encoding="utf-8")
 
     assert window_folders(run_folder) == [outcome.folder for outcome in manifest.windows]
+
+
+def test_an_xmid_read_back_from_its_folder_is_its_window_s() -> None:
+    # Receivers every 0.25 m, windows of 24: middles on the half-centimetre (2.875, 3.125, ... m),
+    # their folders rounded to the centimetre, each read back within the margin of its window's.
+    for xmid_m in (2.875 + 0.25 * k for k in range(48)):
+        assert abs(xmid_of(window_folder(xmid_m)) - xmid_m) <= XMID_MARGIN_M

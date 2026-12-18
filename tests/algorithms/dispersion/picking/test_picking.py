@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.picking.box import pick_box
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
-from sigpipe.algorithms.dispersion.picking.peaks import resample_wavelength
+from sigpipe.algorithms.dispersion.picking.peaks import resample_runs, resample_wavelength
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
@@ -15,7 +15,7 @@ from sigpipe.algorithms.dispersion.resolution import (
     min_resolvable_wavelength,
     shortest_picked_wavelength,
 )
-from sigpipe.algorithms.measures.curve import measure_curve
+from sigpipe.algorithms.measures.curve import measure_curve, slide_of
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import (
@@ -447,11 +447,14 @@ def test_a_curve_meeting_its_shortest_wavelength_twice_keeps_each_uncertainty_wi
 
     resampled = resample_wavelength(curve, step_fraction=0.1)
 
-    # At 1.1^14 m the velocity and its uncertainty both the 32 Hz point's, none undefined.
-    np.testing.assert_allclose(resampled.wavelengths_m, 1.1 ** np.arange(20.0, 13.0, -1.0))
+    # At 1.1^14 m the velocity and its uncertainty both the 32 Hz point's, none undefined; between
+    # the points, linear in wavelength.
+    grid_m = 1.1 ** np.arange(20.0, 13.0, -1.0)
+    np.testing.assert_allclose(resampled.wavelengths_m, grid_m)
     assert resampled.velocity_stds_m_per_s is not None
     np.testing.assert_allclose(
-        resampled.velocity_stds_m_per_s, [20.0, 18.0, 16.0, 14.0, 12.0, 9.0, 6.0]
+        resampled.velocity_stds_m_per_s,
+        np.interp(grid_m, [1.1**14, 1.1**16, 1.1**20], [6.0, 12.0, 20.0]),
     )
     assert resampled.frequencies_hz[-1] == pytest.approx(32.0)
 
@@ -500,6 +503,67 @@ def test_a_narrow_curve_keeps_the_picking_s_fewest_points() -> None:
     assert wavelengths_m.size >= 5
     np.testing.assert_allclose(ratios, ratios[0], rtol=GRID_MARGIN)
     assert ratios[0] - 1 >= FINEST_STEP_FRACTION - GRID_MARGIN
+
+
+# How far a resampled velocity may rise, m/s, and still never rise: float noise.
+VELOCITY_MARGIN_M_PER_S = 1e-9
+
+
+def _picked(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> DispersionCurve:
+    return DispersionCurve(
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=0,
+        acquisition=None,
+        position=None,
+    )
+
+
+def test_a_steep_step_between_two_picks_is_resampled_one_way() -> None:
+    # Picks on 1 Hz columns: 400 down to 390 m/s to 20 Hz, then 229 down to 210 m/s from 21 Hz,
+    # one step down, the velocity never rising. Resampled along it, as a box's or a lasso's, its
+    # velocity never rises either, and no slide is made up.
+    frequencies_hz = np.arange(10.0, 40.5, 1.0)
+    velocities_m_per_s = np.where(
+        frequencies_hz <= 20.0,
+        np.interp(frequencies_hz, [10.0, 20.0], [400.0, 390.0]),
+        np.interp(frequencies_hz, [21.0, 40.0], [229.0, 210.0]),
+    )
+    curve = _picked(frequencies_hz, velocities_m_per_s)
+
+    for resampled in (
+        resample_wavelength(curve, along=True, min_point_count=5),
+        resample_runs(curve, np.arange(frequencies_hz.size), min_point_count=5),
+    ):
+        by_frequency = np.argsort(resampled.frequencies_hz)
+        velocities = resampled.velocities_m_per_s[by_frequency]
+        assert np.all(np.diff(velocities) <= VELOCITY_MARGIN_M_PER_S)
+        assert slide_of(resampled.frequencies_hz, resampled.velocities_m_per_s) is None
+
+
+def test_a_pick_in_short_pieces_keeps_the_fewest_points_on_the_grid() -> None:
+    # Two pieces of two picks, far apart (rows 10, 11 and 30, 31 of a 0.5 Hz image): wavelengths
+    # 40.0, 36.18 m and 8.667, 8.355 m, which the 10 % grid meets once between them. Resampled
+    # finer, 5 points at least, every one on the grid.
+    curve = _picked(np.array([5.0, 5.5, 15.0, 15.5]), np.array([200.0, 199.0, 130.0, 129.5]))
+
+    resampled = resample_runs(
+        curve, np.array([10, 11, 30, 31]), step_fraction=0.1, min_point_count=5
+    )
+
+    assert resampled.frequencies_hz.size >= 5
+    on_a_grid = [
+        fraction
+        for fraction in np.arange(10, 0, -1) * FINEST_STEP_FRACTION
+        if np.allclose(
+            np.log(resampled.wavelengths_m) / np.log1p(fraction),
+            np.round(np.log(resampled.wavelengths_m) / np.log1p(fraction)),
+            atol=1e-6,
+        )
+    ]
+    assert on_a_grid
 
 
 def test_resolvable_wavelengths_follow_the_ground() -> None:

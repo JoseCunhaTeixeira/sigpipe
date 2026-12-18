@@ -110,9 +110,11 @@ def resample_wavelength(
     the one before: every curve's points lie on the same wavelengths, spread evenly along the
     curve's logarithm. Where the curve's wavelengths hold fewer than `min_point_count` of them (a
     narrow curve), the grid of the largest finer fraction holding them (_fraction_holding).
-    Velocity (and uncertainty, if present) is interpolated linearly over the wavelength's
-    (velocity / frequency) logarithm, then converted back to frequency and re-sorted by
-    frequency. Where the curve's wavelength turns back (its velocity rising faster than its
+    Velocity (and uncertainty, if present) is interpolated linearly in wavelength (velocity /
+    frequency) between the curve's points, so that along each chord the frequency runs one way
+    (a steep step comes out as a ramp, never as a zigzag), then converted back to frequency and
+    re-sorted by frequency. A curve whose wavelengths hold none of the grid's keeps its first
+    point. Where the curve's wavelength turns back (its velocity rising faster than its
     frequency, a stretch of inverse dispersion), the curve meets a wavelength more than once:
     `along`, each meeting is kept, along the curve (_crossings: a box's or a lasso's pick), where
     interpolating over the wavelengths sorted mixes points of both stretches (the tracker's).
@@ -121,13 +123,13 @@ def resample_wavelength(
     velocities_m_per_s = curve.velocities_m_per_s
     wavelengths_m = velocities_m_per_s / frequencies_hz
     if min_point_count is not None:
-        step_fraction = _fraction_holding(wavelengths_m, step_fraction, min_point_count)
+        step_fraction = _fraction_holding([wavelengths_m], step_fraction, min_point_count)
 
     # Each wavelength in the grid's steps, the grid's at whole steps, each end's to the margin.
     steps = _in_steps(wavelengths_m, step_fraction)
     first_step, last_step = _grid_ends(steps)
 
-    if first_step >= last_step:
+    if first_step > last_step:
         return curve.replace(
             frequencies_hz=frequencies_hz[:1],
             velocities_m_per_s=velocities_m_per_s[:1],
@@ -137,6 +139,7 @@ def resample_wavelength(
         )
 
     grid_steps = np.arange(first_step, last_step + 1, dtype=np.float64)
+    grid_wavelengths_m = (1 + step_fraction) ** grid_steps
     margin = WAVELENGTH_MARGIN_IN_STEPS
 
     by_frequency = np.argsort(frequencies_hz, kind="stable")
@@ -145,27 +148,32 @@ def resample_wavelength(
     if along and not one_way:
         grid_steps, resampled_velocities_m_per_s, resampled_velocity_stds_m_per_s = _crossings(
             steps[by_frequency],
+            wavelengths_m[by_frequency],
             velocities_m_per_s[by_frequency],
             curve.velocity_stds_m_per_s[by_frequency]
             if curve.velocity_stds_m_per_s is not None
             else None,
             grid_steps,
+            grid_wavelengths_m,
             margin,
         )
+        grid_wavelengths_m = (1 + step_fraction) ** grid_steps
     else:
         # An end of the grid on the curve's to the margin is read at the curve's end, nothing
         # extrapolated: the curve's points in wavelength order (ties in the curve's order).
-        within = np.clip(grid_steps, np.min(steps), np.max(steps))
+        within_m = np.clip(grid_wavelengths_m, np.min(wavelengths_m), np.max(wavelengths_m))
         by_wavelength = np.argsort(steps, kind="stable")
         resampled_velocities_m_per_s = np.interp(
-            within, steps[by_wavelength], velocities_m_per_s[by_wavelength]
+            within_m, wavelengths_m[by_wavelength], velocities_m_per_s[by_wavelength]
         )
         resampled_velocity_stds_m_per_s = (
-            np.interp(within, steps[by_wavelength], curve.velocity_stds_m_per_s[by_wavelength])
+            np.interp(
+                within_m, wavelengths_m[by_wavelength], curve.velocity_stds_m_per_s[by_wavelength]
+            )
             if curve.velocity_stds_m_per_s is not None
             else None
         )
-    resampled_wavelengths_m = (1 + step_fraction) ** grid_steps
+    resampled_wavelengths_m = grid_wavelengths_m
 
     if max_wavelength_m is not None and resampled_wavelengths_m.max() > max_wavelength_m:
         keep = resampled_wavelengths_m <= max_wavelength_m
@@ -204,32 +212,40 @@ def _grid_ends(steps: np.ndarray) -> tuple[int, int]:
 
 
 def _fraction_holding(
-    wavelengths_m: np.ndarray, step_fraction: float, min_point_count: int
+    runs_wavelengths_m: Sequence[np.ndarray], step_fraction: float, min_point_count: int
 ) -> float:
     """`step_fraction`, or where its grid holds fewer than `min_point_count` wavelengths within
-    `wavelengths_m`'s (a narrow curve), the largest finer fraction, a whole number of
-    FINEST_STEP_FRACTION, whose grid holds that many; FINEST_STEP_FRACTION where none does."""
+    the runs' (`runs_wavelengths_m`, each run's: a narrow curve, or one in short pieces), the
+    largest finer fraction, a whole number of FINEST_STEP_FRACTION, whose grid holds that many;
+    FINEST_STEP_FRACTION where none does."""
     finer_count = math.ceil(step_fraction / FINEST_STEP_FRACTION - FRACTION_MARGIN) - 1
     finer = (count * FINEST_STEP_FRACTION for count in range(finer_count, 0, -1))
     for fraction in (step_fraction, *finer):
-        first_step, last_step = _grid_ends(_in_steps(wavelengths_m, fraction))
-        if last_step - first_step + 1 >= min_point_count:
+        if sum(_grid_count(run, fraction) for run in runs_wavelengths_m) >= min_point_count:
             return fraction
     return FINEST_STEP_FRACTION
 
 
+def _grid_count(wavelengths_m: np.ndarray, step_fraction: float) -> int:
+    """How many wavelengths of the grid of `step_fraction` lie within `wavelengths_m`'s."""
+    first_step, last_step = _grid_ends(_in_steps(wavelengths_m, step_fraction))
+    return max(0, last_step - first_step + 1)
+
+
 def _crossings(
     steps: np.ndarray,
+    wavelengths_m: np.ndarray,
     velocities_m_per_s: np.ndarray,
     velocity_stds_m_per_s: np.ndarray | None,
     grid_steps: np.ndarray,
+    grid_wavelengths_m: np.ndarray,
     margin: float,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
-    """Where a curve, its points in frequency order at `steps` (their wavelengths in the grid's
-    steps), meets each wavelength of `grid_steps`, every time: the grid's steps met, the
-    velocities there (and uncertainties, if given), interpolated linearly in steps between the two
-    points around. A wavelength met at a point (within `margin` steps of it) is taken once there;
-    a stretch no longer than `margin` meets none."""
+    """Where a curve, its points in frequency order at `steps` (their `wavelengths_m` in the
+    grid's steps), meets each wavelength of the grid (`grid_steps`, `grid_wavelengths_m`), every
+    time: the grid's steps met, the velocities there (and uncertainties, if given), interpolated
+    linearly in wavelength between the two points around. A wavelength met at a point (within
+    `margin` steps of it) is taken once there; a stretch no longer than `margin` meets none."""
     met_steps: list[np.ndarray] = []
     met_velocities: list[np.ndarray] = []
     met_velocity_stds_m_per_s: list[np.ndarray] = []
@@ -245,7 +261,9 @@ def _crossings(
             # The next stretch's, from its first point.
             meets &= np.abs(grid_steps - end_step) > margin
         stretch_steps = grid_steps[meets]
-        fraction = (stretch_steps - start_step) / (end_step - start_step)
+        fraction = (grid_wavelengths_m[meets] - wavelengths_m[i]) / (
+            wavelengths_m[i + 1] - wavelengths_m[i]
+        )
         met_steps.append(stretch_steps)
         met_velocities.append(
             velocities_m_per_s[i] + fraction * (velocities_m_per_s[i + 1] - velocities_m_per_s[i])
@@ -279,15 +297,20 @@ def resample_runs(
 ) -> DispersionCurve:
     """`curve`, its points picked on the image's `rows`, resampled over wavelength along it
     (resample_wavelength) run by run: picks at most `bridged` columns apart in one run, a run of
-    a single pick dropped; every run on the grid of `step_fraction`, or where the whole curve's
+    a single pick dropped; every run on the grid of `step_fraction`, or where the runs'
     wavelengths hold fewer than `min_point_count` of its, of the largest finer fraction holding
-    them (_fraction_holding). Across a wider gap a single resampling would draw a chord, off the
-    ridge; each run keeps to its picks."""
-    if min_point_count is not None:
-        step_fraction = _fraction_holding(curve.wavelengths_m, step_fraction, min_point_count)
+    them (_fraction_holding); a run holding none of the grid's wavelengths dropped too, so that
+    every point lies on the grid. Across a wider gap a single resampling would draw a chord, off
+    the ridge; each run keeps to its picks."""
     rows = np.asarray(rows)
     breaks = np.flatnonzero(np.diff(rows) > bridged) + 1
     runs = [run for run in np.split(np.arange(rows.size), breaks) if run.size >= 2]
+    wavelengths_m = curve.wavelengths_m
+    if min_point_count is not None:
+        step_fraction = _fraction_holding(
+            [wavelengths_m[run] for run in runs] or [wavelengths_m], step_fraction, min_point_count
+        )
+    runs = [run for run in runs if _grid_count(wavelengths_m[run], step_fraction)]
     pieces = [
         resample_wavelength(
             curve.replace(

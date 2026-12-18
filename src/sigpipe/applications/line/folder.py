@@ -155,8 +155,9 @@ def record_folder(records_folder: Path, name: str) -> Path:
 
 
 # Two windows' xmids are one within it (m): half the centimetre a window's folder holds
-# (window_folder), the most an xmid read back from it (xmid_of) is off its window's.
-XMID_MARGIN_M = 0.005
+# (window_folder), the most an xmid read back from it (xmid_of) is off its window's, and float
+# noise over it (an xmid on a half-centimetre reads back half a centimetre off, to the float).
+XMID_MARGIN_M = 0.005 + 1e-9
 
 
 WINDOW_PREFIX = "xmid_"  # a window's folder: xmid_<x> (window_folder)

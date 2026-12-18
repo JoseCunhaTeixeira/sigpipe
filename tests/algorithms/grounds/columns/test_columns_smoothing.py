@@ -59,3 +59,13 @@ def test_a_smoothed_column_keeps_its_values() -> None:
     }
     for name, values in pinned.items():
         np.testing.assert_allclose(getattr(smoothed, name)[at], values, rtol=0, atol=1e-6)
+
+
+def test_a_column_carried_down_to_a_whole_number_of_steps_is_smoothed() -> None:
+    # One layer 1.58 m thick, its middle at 0.79 m, carried flat down to 3.16 m every 0.01 m: the
+    # steps' last depth lands on the bottom to float noise, and the bottom is not taken twice.
+    column = layered((1.58,), (200.0,), (400.0,), (1_800.0,))
+
+    smooth = smoothed_column(column, depth_step_m=0.01, max_depth_m=3.16)
+
+    np.testing.assert_allclose(smooth.shear_velocities_m_per_s, 200.0)
