@@ -36,7 +36,7 @@ from sigpipe.applications.line.modeling import (
     unplaced,
 )
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
-from sigpipe.objects.coordinate import Coordinate
+from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import (
     BandWavelet,
@@ -788,6 +788,19 @@ def test_a_line_placed_as_an_active_profile_takes_its_receivers_shots_and_record
         BASE.ground,
         BASE.specfem2d,
     )
+
+
+def test_receivers_at_one_place_are_one_receiver() -> None:
+    # A receiver twice at 1 m (the second a hair off), as a shot twice at one place: one there.
+    profile = _profile(ProfileKind.ACTIVE, (-2.0,), (1.0,))
+    twice = Coordinate(x_m=1.0 + 1e-9, y_m=0.0, z_m=0.0)
+    profile = profile.replace(
+        receivers=(*profile.receivers[:2], twice, profile.receivers[2]),
+        trace_indices=(0, 1, 2, 3),
+    )
+    placed = placed_as(BASE, profile)
+    assert placed.receivers is not None
+    assert placed.receivers.positions_m == pytest.approx((0.0, 1.0, 2.0), abs=POSITION_MARGIN_M)
 
 
 def test_a_line_placed_as_a_passive_profile_takes_its_receivers_alone() -> None:

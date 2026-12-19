@@ -19,6 +19,7 @@ from sigpipe.algorithms.grounds.sections.smoothing import (
 from sigpipe.objects.grounds.ground import Ground
 from sigpipe.objects.grounds.sections import AlongLine, LineSection, SectionWindow
 from sigpipe.objects.grounds.velocity_model import (
+    BOUNDARY_TOLERANCE_M,
     CELL_TOLERANCE_M,
     VelocityGrid,
     VelocitySection,
@@ -163,6 +164,35 @@ def uniform_density(grid: VelocityGrid, density_kg_per_m3: float) -> VelocityGri
     return grid.replace(
         densities_kg_per_m3=np.where(held, np.float32(density_kg_per_m3), np.float32(np.nan))
     )
+
+
+def ground_corners(grid: VelocityGrid) -> tuple[tuple[float, float], ...]:
+    """`grid`'s ground, read straight between its columns (as VelocityGrid.column reads it), as its
+    corners alone: each column's position and ground elevation (m), in order along the line, but
+    those on the straight line between the corners on either side (within BOUNDARY_TOLERANCE_M):
+    the same ground, a point where it bends (each a point a mesh along it keeps)."""
+    order = np.argsort(grid.positions_m)
+    positions_m = grid.positions_m[order]
+    elevations_m = grid.ground_elevations_m[order]
+    kept = np.zeros(positions_m.size, dtype=bool)
+    kept[[0, -1]] = True
+    # Douglas and Peucker's, by the elevations' departure from each stretch's straight line.
+    stretches = [(0, positions_m.size - 1)]
+    while stretches:
+        first, last = stretches.pop()
+        if last - first < 2:
+            continue
+        inner = slice(first + 1, last)
+        straight_m = np.interp(
+            positions_m[inner], positions_m[[first, last]], elevations_m[[first, last]]
+        )
+        departures_m = np.abs(elevations_m[inner] - straight_m)
+        farthest = int(np.argmax(departures_m))
+        if departures_m[farthest] > BOUNDARY_TOLERANCE_M:
+            corner = first + 1 + farthest
+            kept[corner] = True
+            stretches += [(first, corner), (corner, last)]
+    return tuple(zip(positions_m[kept].tolist(), elevations_m[kept].tolist(), strict=True))
 
 
 def rows_with_data(values: np.ndarray) -> slice:

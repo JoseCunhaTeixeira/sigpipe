@@ -589,7 +589,7 @@ def inversion_section(run_folder: Path, compressional_velocities: bool = False) 
             length_m,
             SECTION_ELEVATION_COUNT,
             SECTION_POSITION_COUNT,
-            compressional_velocities,
+            compressional_velocities=compressional_velocities,
         ),
         smoothed=line_section(
             inverted,
@@ -599,7 +599,7 @@ def inversion_section(run_folder: Path, compressional_velocities: bool = False) 
             length_m,
             SECTION_ELEVATION_COUNT,
             SECTION_POSITION_COUNT,
-            compressional_velocities,
+            compressional_velocities=compressional_velocities,
         ),
         made_of=made_of,
     )

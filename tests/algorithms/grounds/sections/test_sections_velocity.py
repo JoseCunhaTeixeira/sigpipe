@@ -6,6 +6,7 @@ import pytest
 from layered_grounds import SOFT_ON_GRID, STIFF_ON_GRID, layers_of
 
 from sigpipe.algorithms.grounds.sections.velocity import (
+    ground_corners,
     ground_grid,
     informed_elevations,
     interface_fraction_grid,
@@ -15,7 +16,11 @@ from sigpipe.algorithms.grounds.sections.velocity import (
 )
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.ground import LateralChange, LineGround
-from sigpipe.objects.grounds.velocity_model import VelocityModel, VelocitySection
+from sigpipe.objects.grounds.velocity_model import (
+    BOUNDARY_TOLERANCE_M,
+    VelocityModel,
+    VelocitySection,
+)
 from sigpipe.objects.inversion.inversion import ShearVelocitySpread
 
 WINDOW_POSITIONS_M = np.arange(6) * 1.5  # the windows' middles
@@ -349,6 +354,27 @@ def test_a_section_is_as_fine_as_its_models_unless_its_caller_asks_fewer_cells()
     assert whole.elevations_m.size == round(depth_m / 0.01) + 1
     assert 50 <= asked.elevations_m.size < 100 and asked.positions_m.size == 30
     assert whole.positions_m.size == round(58.5 / 0.75) + 1  # every half of the windows' step
+
+
+def test_a_grids_ground_keeps_its_bends_alone() -> None:
+    # One slope to 3 m, a steeper one after: its ends and the bend, raw or smoothed (the smoothed
+    # columns between two windows on the straight line between them); a bend of a micrometre kept.
+    grounds_m = {0.0: 10.0, 1.5: 9.9, 3.0: 9.8, 4.5: 9.6, 6.0: 9.4, 7.5: 9.2}
+    section = VelocitySection(
+        models=tuple(_model(x, ground_elevation_m=z) for x, z in grounds_m.items())
+    )
+    for smoothing in (False, True):
+        grid = velocity_grid(section, smoothing, window_length_m=3.0)
+        np.testing.assert_allclose(
+            ground_corners(grid), [(0.0, 10.0), (3.0, 9.8), (7.5, 9.2)], atol=BOUNDARY_TOLERANCE_M
+        )
+    bent_m = {**grounds_m, 1.5: 9.9 + 1e-6}
+    bent = VelocitySection(models=tuple(_model(x, ground_elevation_m=z) for x, z in bent_m.items()))
+    np.testing.assert_allclose(
+        ground_corners(velocity_grid(bent)),
+        [(0.0, 10.0), (1.5, 9.9 + 1e-6), (3.0, 9.8), (7.5, 9.2)],
+        atol=BOUNDARY_TOLERANCE_M,
+    )
 
 
 def test_a_sections_grid_holds_no_vp_unless_asked() -> None:
