@@ -25,6 +25,7 @@ from sigpipe.applications.line.modeling import (
     ShotSource,
     described_ground,
     located_in,
+    placed_as,
     read_description,
     receiver_depths_m,
     receiver_positions_m,
@@ -34,6 +35,8 @@ from sigpipe.applications.line.modeling import (
     shot_positions_m,
     unplaced,
 )
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import (
     BandWavelet,
@@ -745,3 +748,51 @@ def test_a_line_description_has_no_mode_no_field_no_generator_and_no_drawn_groun
         == Recording(duration_s=0.5, sampling_frequency_hz=500.0, quantity="displacement")
         and BASE.shots == Shots()
     )
+
+
+def _profile(
+    kind: ProfileKind, sources_m: tuple[float | None, ...], durations_s: tuple[float, ...]
+) -> Profile:
+    """Three receivers at 0, 1 and 2 m; a record per source (None: passive), sampled at 1 000 Hz."""
+    return Profile(
+        name="p",
+        kind=kind,
+        records=tuple(
+            Record(
+                name=f"{i}.sg2",
+                trace_count=3,
+                sampling_frequency_hz=1_000.0,
+                duration_s=duration_s,
+                source=None if x_m is None else Coordinate(x_m=x_m, y_m=0.0, z_m=0.0),
+                trigger_time_s=None,
+            )
+            for i, (x_m, duration_s) in enumerate(zip(sources_m, durations_s, strict=True))
+        ),
+        receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(3)),
+        trace_indices=(0, 1, 2),
+    )
+
+
+def test_a_line_placed_as_an_active_profile_takes_its_receivers_shots_and_record() -> None:
+    # Two hits at 13 m (the second a hair off): one shot; the longest record's length.
+    profile = _profile(ProfileKind.ACTIVE, (13.0, -2.0, 13.0 + 1e-9), (1.0, 1.5, 1.0))
+    placed = placed_as(BASE, profile)
+    assert placed.receivers is not None
+    assert placed.receivers.positions_m == (0.0, 1.0, 2.0)
+    assert placed.shots.positions_m == (-2.0, 13.0)
+    assert placed.record.duration_s == 1.5
+    assert placed.record.sampling_frequency_hz == 1_000.0
+    assert placed.record.quantity == BASE.record.quantity
+    assert (placed.source, placed.ground, placed.specfem2d) == (
+        BASE.source,
+        BASE.ground,
+        BASE.specfem2d,
+    )
+
+
+def test_a_line_placed_as_a_passive_profile_takes_its_receivers_alone() -> None:
+    placed = placed_as(BASE, _profile(ProfileKind.PASSIVE, (None, None), (1_800.0, 1_800.0)))
+    assert placed.receivers is not None
+    assert placed.receivers.positions_m == (0.0, 1.0, 2.0)
+    assert placed.shots.positions_m == ()
+    assert placed.record == BASE.record

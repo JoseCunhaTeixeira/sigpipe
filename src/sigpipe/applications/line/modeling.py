@@ -82,6 +82,7 @@ from sigpipe.figures.forward import plot_run_mesh
 from sigpipe.figures.style import save_figure
 from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
+from sigpipe.objects.acquisition.profile import Profile, ProfileKind
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import Specfem2D
@@ -565,6 +566,28 @@ def unplaced(description: LineDescription) -> str | None:
     if not shot_count(description):
         return "Place a shot first"
     return None
+
+
+def placed_as(line: LineDescription, profile: Profile) -> LineDescription:
+    """`line` placed as `profile` stands: its receivers at the profile's (their x along the line);
+    for an active profile, a shot at each place its records' shots stood (in order along x, those
+    within POSITION_MARGIN_M of the one before one shot) and its records' length (the longest's)
+    and sampling; a passive profile's records hold no shot: no shot then, the record `line`'s.
+    The rest is `line`'s."""
+    receivers = Receivers(positions_m=tuple(receiver.x_m for receiver in profile.receivers))
+    if profile.kind == ProfileKind.PASSIVE:
+        return line.replace(receivers=receivers, shots=Shots(positions_m=()))
+    places_m: list[float] = []
+    for x_m in sorted(one.source.x_m for one in profile.records if one.source is not None):
+        if not places_m or x_m - places_m[-1] > POSITION_MARGIN_M:
+            places_m.append(x_m)
+    record = line.record.replace(
+        duration_s=max(one.duration_s for one in profile.records),
+        sampling_frequency_hz=profile.records[0].sampling_frequency_hz,
+    )
+    return line.replace(
+        receivers=receivers, shots=Shots(positions_m=tuple(places_m)), record=record
+    )
 
 
 def model_line(
