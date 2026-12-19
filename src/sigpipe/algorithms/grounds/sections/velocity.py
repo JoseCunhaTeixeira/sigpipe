@@ -5,6 +5,7 @@
 each window's column (`section_window`), all gathered by `line_section`. The default view is the
 median of the ensemble (DEFAULT_MODEL)."""
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -46,7 +47,8 @@ def velocity_grid(
     max_position_count: int | None = None,
 ) -> VelocityGrid:
     """`section` on a grid of about `elevation_count` elevations (None: every MODEL_DEPTH_STEP_M,
-    as its models are built), its models sampled at them,
+    as its models are built), its models' shear and compressional velocities sampled at them (the
+    two alike, smoothed or not),
     each column from its ground down to the depth its model was built to (`max_depths_m`, one a
     model; by default each model's own), its half-space carried no deeper.
 
@@ -75,6 +77,10 @@ def velocity_grid(
     shear_velocity_stds_m_per_s = np.array(
         [model.sample_shear_velocity_stds(elevations_m) for model in models], dtype=np.float32
     )
+    compressional_velocities_m_per_s = np.array(
+        [model.sample_compressional_velocities(elevations_m) for model in models],
+        dtype=np.float32,
+    )
     plain = VelocityGrid(
         positions_m=window_positions_m,
         elevations_m=elevations_m,
@@ -86,9 +92,11 @@ def velocity_grid(
     outside = plain.outside()
     shear_velocities_m_per_s = np.where(outside, np.nan, shear_velocities_m_per_s)
     shear_velocity_stds_m_per_s = np.where(outside, np.nan, shear_velocity_stds_m_per_s)
+    compressional_velocities_m_per_s = np.where(outside, np.nan, compressional_velocities_m_per_s)
     plain = plain.replace(
         shear_velocities_m_per_s=shear_velocities_m_per_s,
         shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
+        compressional_velocities_m_per_s=compressional_velocities_m_per_s,
     )
     if not lateral_smoothing:
         return plain
@@ -113,6 +121,9 @@ def velocity_grid(
     smoothed_stds = smoothed(
         shear_velocity_stds_m_per_s, window_positions_m, positions_m, width_m, empty
     )
+    smoothed_compressional_velocities_m_per_s = smoothed(
+        compressional_velocities_m_per_s, window_positions_m, positions_m, width_m, empty
+    )
     return VelocityGrid(
         positions_m=positions_m,
         elevations_m=elevations_m[with_data],
@@ -120,6 +131,24 @@ def velocity_grid(
         shear_velocity_stds_m_per_s=smoothed_stds[:, with_data],
         ground_elevations_m=column_ground_elevations_m,
         floor_elevations_m=column_floor_elevations_m,
+        compressional_velocities_m_per_s=smoothed_compressional_velocities_m_per_s[:, with_data],
+    )
+
+
+def uniform_density(grid: VelocityGrid, density_kg_per_m3: float) -> VelocityGrid:
+    """`grid` with the density `density_kg_per_m3` (kg/m³) in every cell holding a shear velocity,
+    NaN elsewhere: an inverted section's grid (its models hold no densities, a dispersion curve
+    telling their ratios at most) made a ground a full-wave modeling takes. ValueError for a
+    density not positive and finite, or a grid without compressional velocities."""
+    if not (math.isfinite(density_kg_per_m3) and density_kg_per_m3 > 0):
+        raise ValueError(
+            f"The density must be positive and finite (kg/m³). Got {density_kg_per_m3}."
+        )
+    if grid.compressional_velocities_m_per_s is None:
+        raise ValueError("The grid needs Vp as well as Vs to take a density.")
+    held = np.isfinite(grid.shear_velocities_m_per_s)
+    return grid.replace(
+        densities_kg_per_m3=np.where(held, np.float32(density_kg_per_m3), np.float32(np.nan))
     )
 
 

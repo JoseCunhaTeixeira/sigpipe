@@ -2,6 +2,7 @@
 down, smoothed along the line over a fraction of a window's length or not."""
 
 import numpy as np
+import pytest
 from layered_grounds import SOFT_ON_GRID, STIFF_ON_GRID, layers_of
 
 from sigpipe.algorithms.grounds.sections.velocity import (
@@ -9,6 +10,7 @@ from sigpipe.algorithms.grounds.sections.velocity import (
     informed_elevations,
     interface_fraction_grid,
     shear_velocity_uncertainty_grid,
+    uniform_density,
     velocity_grid,
 )
 from sigpipe.objects.coordinate import Coordinate
@@ -347,3 +349,72 @@ def test_a_section_is_as_fine_as_its_models_unless_its_caller_asks_fewer_cells()
     assert whole.elevations_m.size == round(depth_m / 0.01) + 1
     assert 50 <= asked.elevations_m.size < 100 and asked.positions_m.size == 30
     assert whole.positions_m.size == round(58.5 / 0.75) + 1  # every half of the windows' step
+
+
+def test_the_compressional_velocities_are_gridded_as_the_shear_velocities() -> None:
+    # _model's Vp is 1.8 times its Vs: on the grid as well, raw or smoothed (the smoothing is
+    # linear in its values, its medians too).
+    section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
+    for smoothing in (False, True):
+        grid = velocity_grid(section, smoothing, window_length_m=3.0)
+        assert grid.compressional_velocities_m_per_s is not None
+        held = np.isfinite(grid.shear_velocities_m_per_s)
+        np.testing.assert_array_equal(np.isfinite(grid.compressional_velocities_m_per_s), held)
+        np.testing.assert_allclose(
+            grid.compressional_velocities_m_per_s[held],
+            1.8 * grid.shear_velocities_m_per_s[held],
+            rtol=1e-6,
+        )
+
+
+def test_each_window_keeps_its_own_ratio_on_the_raw_grid() -> None:
+    # Windows inverted with 1.8, then 2.0 from 3 m on: each raw column its own; smoothed, between.
+    models = tuple(
+        (one := _model(x)).replace(
+            compressional_velocities_m_per_s=(1.8 if x < 3.0 else 2.0)
+            * one.shear_velocities_m_per_s
+        )
+        for x in WINDOW_POSITIONS_M
+    )
+    plain = velocity_grid(VelocitySection(models=models), False, window_length_m=3.0)
+    smoothed = velocity_grid(VelocitySection(models=models), True, window_length_m=3.0)
+    assert plain.compressional_velocities_m_per_s is not None
+    for position_m, ratios in zip(
+        plain.positions_m,
+        plain.compressional_velocities_m_per_s / plain.shear_velocities_m_per_s,
+        strict=True,
+    ):
+        held = np.isfinite(ratios)
+        np.testing.assert_allclose(ratios[held], 1.8 if position_m < 3.0 else 2.0, rtol=1e-6)
+    assert smoothed.compressional_velocities_m_per_s is not None
+    ratios = smoothed.compressional_velocities_m_per_s / smoothed.shear_velocities_m_per_s
+    held = np.isfinite(ratios)
+    assert ratios[held].min() >= 1.8 - 1e-6
+    assert ratios[held].max() <= 2.0 + 1e-6
+
+
+def test_one_density_fills_the_cells_holding_a_shear_velocity() -> None:
+    section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
+    grid = uniform_density(velocity_grid(section, True, window_length_m=3.0), 1_900.0)
+    assert grid.densities_kg_per_m3 is not None
+    held = np.isfinite(grid.shear_velocities_m_per_s)
+    np.testing.assert_array_equal(np.isfinite(grid.densities_kg_per_m3), held)
+    assert (grid.densities_kg_per_m3[held] == np.float32(1_900.0)).all()
+    # A ground a full-wave modeling takes: a column read from it holds the density.
+    column = grid.column(4.0)
+    assert column.densities_kg_per_m3 is not None
+    np.testing.assert_allclose(column.densities_kg_per_m3, 1_900.0)
+
+
+@pytest.mark.parametrize("density_kg_per_m3", [0.0, -1.0, float("nan"), float("inf")])
+def test_a_density_not_positive_and_finite_is_refused(density_kg_per_m3: float) -> None:
+    section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
+    with pytest.raises(ValueError, match="density"):
+        uniform_density(velocity_grid(section), density_kg_per_m3)
+
+
+def test_a_grid_without_vp_takes_no_density() -> None:
+    section = VelocitySection(models=tuple(_model(x) for x in WINDOW_POSITIONS_M))
+    grid = velocity_grid(section).replace(compressional_velocities_m_per_s=None)
+    with pytest.raises(ValueError, match="Vp"):
+        uniform_density(grid, 1_900.0)
