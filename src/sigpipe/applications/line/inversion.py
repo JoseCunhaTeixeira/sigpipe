@@ -570,9 +570,11 @@ def inverted_windows(run_folder: Path, units: Sequence[str]) -> dict[str, Invers
     return {unit: one for unit in units if (one := load_result(run_folder / unit)) is not None}
 
 
-def inversion_section(run_folder: Path) -> InversionSection:
+def inversion_section(run_folder: Path, compressional_velocities: bool = False) -> InversionSection:
     """Run `run_folder`'s section, of the inversions its windows in the section hold now
-    (in_section), smoothed over its window length."""
+    (in_section), smoothed over its window length; its grids with the models' compressional
+    velocities where asked (`compressional_velocities`: a modeling over it needs them; the line's
+    saved section holds none)."""
     made_of = product_inputs(run_folder, InversionSection)
     results = inverted_windows(run_folder, in_section(run_folder))
     inverted = list(results.values())
@@ -587,6 +589,7 @@ def inversion_section(run_folder: Path) -> InversionSection:
             length_m,
             SECTION_ELEVATION_COUNT,
             SECTION_POSITION_COUNT,
+            compressional_velocities,
         ),
         smoothed=line_section(
             inverted,
@@ -596,6 +599,7 @@ def inversion_section(run_folder: Path) -> InversionSection:
             length_m,
             SECTION_ELEVATION_COUNT,
             SECTION_POSITION_COUNT,
+            compressional_velocities,
         ),
         made_of=made_of,
     )

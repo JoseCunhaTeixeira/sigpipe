@@ -265,6 +265,18 @@ def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
+def test_the_inversions_section_holds_vp_only_when_asked(line: Path) -> None:
+    product = inversion_section(line)
+    asked = inversion_section(line, compressional_velocities=True)
+    for shown, modeled in ((product.plain, asked.plain), (product.smoothed, asked.smoothed)):
+        assert shown is not None and modeled is not None
+        assert shown.grid.compressional_velocities_m_per_s is None
+        assert modeled.grid.compressional_velocities_m_per_s is not None
+        np.testing.assert_array_equal(
+            modeled.grid.shear_velocities_m_per_s, shown.grid.shear_velocities_m_per_s
+        )
+
+
 def test_the_comparisons_hold_each_mode_picked_and_modeled_in_two_windows(
     line: Path, tmp_path: Path
 ) -> None:

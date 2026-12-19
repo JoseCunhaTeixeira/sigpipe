@@ -242,8 +242,8 @@ class VelocityGrid(Model):
         column is sampled), the first reaching up to the ground, its neighbours of equal values one
         layer, the last the half-space (HALF_SPACE_THICKNESS_M thick), its densities the grid's when
         it holds them, none when not. ValueError for a grid without compressional velocities (an
-        inverted section saved before its grids held them), whose elevations do not fall by one
-        step, or whose nearest column holds no cell."""
+        inverted section's, unless made with them), whose elevations do not fall by one step, or
+        whose nearest column holds no cell."""
         if self.compressional_velocities_m_per_s is None:
             raise ValueError("The grid needs Vp as well as Vs.")
         elevation_steps_m = -np.diff(self.elevations_m)

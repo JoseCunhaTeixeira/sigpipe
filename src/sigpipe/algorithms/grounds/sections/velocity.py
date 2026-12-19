@@ -45,10 +45,12 @@ def velocity_grid(
     window_length_m: float | None = None,
     max_depths_m: Sequence[float] | None = None,
     max_position_count: int | None = None,
+    compressional_velocities: bool = False,
 ) -> VelocityGrid:
     """`section` on a grid of about `elevation_count` elevations (None: every MODEL_DEPTH_STEP_M,
-    as its models are built), its models' shear and compressional velocities sampled at them (the
-    two alike, smoothed or not),
+    as its models are built), its models' shear velocities sampled at them, and their
+    compressional velocities where asked (`compressional_velocities`: a modeling over the section
+    needs them, the section shown does not), gridded and smoothed as the shear velocities;
     each column from its ground down to the depth its model was built to (`max_depths_m`, one a
     model; by default each model's own), its half-space carried no deeper.
 
@@ -77,9 +79,13 @@ def velocity_grid(
     shear_velocity_stds_m_per_s = np.array(
         [model.sample_shear_velocity_stds(elevations_m) for model in models], dtype=np.float32
     )
-    compressional_velocities_m_per_s = np.array(
-        [model.sample_compressional_velocities(elevations_m) for model in models],
-        dtype=np.float32,
+    compressional_velocities_m_per_s = (
+        np.array(
+            [model.sample_compressional_velocities(elevations_m) for model in models],
+            dtype=np.float32,
+        )
+        if compressional_velocities
+        else None
     )
     plain = VelocityGrid(
         positions_m=window_positions_m,
@@ -92,7 +98,10 @@ def velocity_grid(
     outside = plain.outside()
     shear_velocities_m_per_s = np.where(outside, np.nan, shear_velocities_m_per_s)
     shear_velocity_stds_m_per_s = np.where(outside, np.nan, shear_velocity_stds_m_per_s)
-    compressional_velocities_m_per_s = np.where(outside, np.nan, compressional_velocities_m_per_s)
+    if compressional_velocities_m_per_s is not None:
+        compressional_velocities_m_per_s = np.where(
+            outside, np.nan, compressional_velocities_m_per_s
+        )
     plain = plain.replace(
         shear_velocities_m_per_s=shear_velocities_m_per_s,
         shear_velocity_stds_m_per_s=shear_velocity_stds_m_per_s,
@@ -121,8 +130,12 @@ def velocity_grid(
     smoothed_stds = smoothed(
         shear_velocity_stds_m_per_s, window_positions_m, positions_m, width_m, empty
     )
-    smoothed_compressional_velocities_m_per_s = smoothed(
-        compressional_velocities_m_per_s, window_positions_m, positions_m, width_m, empty
+    smoothed_compressional_velocities_m_per_s = (
+        None
+        if compressional_velocities_m_per_s is None
+        else smoothed(
+            compressional_velocities_m_per_s, window_positions_m, positions_m, width_m, empty
+        )[:, with_data]
     )
     return VelocityGrid(
         positions_m=positions_m,
@@ -131,7 +144,7 @@ def velocity_grid(
         shear_velocity_stds_m_per_s=smoothed_stds[:, with_data],
         ground_elevations_m=column_ground_elevations_m,
         floor_elevations_m=column_floor_elevations_m,
-        compressional_velocities_m_per_s=smoothed_compressional_velocities_m_per_s[:, with_data],
+        compressional_velocities_m_per_s=smoothed_compressional_velocities_m_per_s,
     )
 
 
@@ -325,6 +338,7 @@ def line_section(
     window_length_m: float | None = None,
     elevation_count: int | None = None,
     max_position_count: int | None = None,
+    compressional_velocities: bool = False,
 ) -> LineSection | None:
     """The section of the model `model` of `results`, the inversions of a line's windows, on a
     grid, and each window's column (section_window, with its `measures`: one a result, None
@@ -332,7 +346,8 @@ def line_section(
     (`lateral_smoothing`) over a fraction of a window's length `window_length_m` (what a window's
     model describes); each column down to its models' depth, no half-space carried further; on
     about `elevation_count` elevations and `max_position_count` columns at most (velocity_grid's
-    None: every step)."""
+    None: every step); its grid with the models' compressional velocities where asked
+    (`compressional_velocities`, velocity_grid's)."""
     if len(results) < 2:
         return None
     ordered = sorted(
@@ -347,6 +362,7 @@ def line_section(
         window_length_m=window_length_m,
         max_depths_m=[one.max_depth_m for one in windows],
         max_position_count=max_position_count,
+        compressional_velocities=compressional_velocities,
     )
     informed = [
         (
