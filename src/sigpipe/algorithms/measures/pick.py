@@ -23,7 +23,11 @@ import math
 
 import numpy as np
 
-from sigpipe.algorithms.dispersion.picking.peaks import column_peaks, prominences
+from sigpipe.algorithms.dispersion.picking.peaks import (
+    BRIDGED_COLUMNS,
+    column_peaks,
+    prominences,
+)
 from sigpipe.algorithms.dispersion.resolution import (
     max_resolvable_wavelength,
     noise_floor,
@@ -44,7 +48,8 @@ ON_ROW_MARGIN_FRACTION = 1e-3
 # MAX_ON_DATA_VELOCITY_FRACTION of its velocity.
 RESOLVED_WAVELENGTH_FRACTION = 0.25
 # A step between two of a curve's points over this many times each step beside it is a gap in the
-# pick (between a lasso's runs, around a streak), not the curve's own spacing.
+# pick (between a lasso's runs, around a streak), not the curve's own spacing: read so on a curve
+# that keeps no picks (pick_gaps).
 GAP_STEP_FACTOR = 3.0
 MAX_ON_DATA_VELOCITY_FRACTION = 0.25
 # The local slope is fitted over this many neighbouring points.
@@ -153,7 +158,7 @@ def pick_samples(
     points on the image's rows) at its own points, the rows of its gaps left out; a curve
     resampled over wavelength at each row within its band, interpolated there (its points crowd
     into the long wavelengths, where the ridge is broadest), but inside a gap between two of its
-    points (gap_steps: between a box's or a lasso's runs, nothing picked there). ValueError for a
+    points (pick_gaps: between a box's or a lasso's runs, nothing picked there). ValueError for a
     curve of another wave or velocity type than the image's."""
     of_one_kind("A curve and the image it is measured on", (image, curve))
     order = np.argsort(curve.frequencies_hz)
@@ -174,7 +179,7 @@ def pick_samples(
         & (grid_hz <= curve_frequencies_hz.max())
         & (grid_hz > 0)
     )
-    gaps = gap_steps(np.abs(np.diff(curve_velocities_m_per_s / curve_frequencies_hz)))
+    gaps = pick_gaps(image, curve, curve_frequencies_hz)
     if gaps.any():
         margin_hz = ON_ROW_MARGIN_FRACTION * step_hz
         after_hz, before_hz = curve_frequencies_hz[:-1][gaps], curve_frequencies_hz[1:][gaps]
@@ -189,6 +194,29 @@ def pick_samples(
         else np.empty(0)
     )
     return rows, frequencies_hz, velocities_m_per_s
+
+
+def pick_gaps(
+    image: DispersionImage, curve: DispersionCurve, frequencies_hz: np.ndarray
+) -> np.ndarray:
+    """Which steps between `curve`'s points, its `frequencies_hz` in order, are gaps in its pick,
+    nothing picked there: where it keeps the points it was picked from, a step holding more than
+    BRIDGED_COLUMNS of `image`'s columns between two of them (a box's or a lasso's curve does not
+    cross them, resample_runs); else a step over GAP_STEP_FACTOR times each beside it, in
+    wavelength (gap_steps)."""
+    picked_hz, grid_hz = curve.picked_frequencies_hz, image.frequencies_hz
+    if picked_hz is None or picked_hz.size < 2 or grid_hz.size < 2:
+        by_frequency = np.argsort(curve.frequencies_hz, kind="stable")
+        velocities_m_per_s = curve.velocities_m_per_s[by_frequency]
+        return gap_steps(np.abs(np.diff(velocities_m_per_s / frequencies_hz)))
+    picked_hz = np.sort(picked_hz)
+    columns = np.abs(grid_hz[None, :] - picked_hz[:, None]).argmin(axis=1)
+    apart = np.flatnonzero(np.diff(columns) > BRIDGED_COLUMNS)
+    margin_hz = ON_ROW_MARGIN_FRACTION * float(np.min(np.diff(grid_hz)))
+    return (
+        (frequencies_hz[:-1, None] <= picked_hz[apart] + margin_hz)
+        & (frequencies_hz[1:, None] >= picked_hz[apart + 1] - margin_hz)
+    ).any(axis=1)  # pyright: ignore[reportReturnType]
 
 
 def gap_steps(steps: np.ndarray) -> np.ndarray:

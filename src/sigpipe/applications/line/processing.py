@@ -2,7 +2,7 @@
 own) and each window's, written as YAML; the rules it must meet on a profile (`check_line`), and a
 record and a window's records as the line reads them (`read_record`, `window_records`)."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Self, override
@@ -137,6 +137,19 @@ def trigger_shift(steps: Pipeline, record: Record) -> float:
         return 0.0
     given_s = shift.trigger_time_s
     return float(given_s if given_s is not None else record.trigger_time_s or 0.0)
+
+
+def muting_keeps_everything(steps: Pipeline, records: Iterable[Record]) -> bool:
+    """Whether `steps` hold a Shift or a Mute that keep everything of `records`, which check_line
+    refuses: no time nor velocity to mute by, and no record moved by its trigger
+    (trigger_shift)."""
+    shift, mute = steps.first(Shift), steps.first(Mute)
+    if shift is None and mute is None:
+        return False
+    bounds = ("min_time_s", "max_time_s", "min_velocity_m_per_s", "max_velocity_m_per_s")
+    return (mute is None or all(getattr(mute, bound) is None for bound in bounds)) and not any(
+        trigger_shift(steps, record) for record in records
+    )
 
 
 def shot_time(steps: Pipeline, record: Record) -> float:
@@ -294,16 +307,13 @@ def _steps_muting_rules(
         return []
     if mode == ProcessingMode.PASSIVE:
         return [f"{where}Shift and Mute count from a shot: a passive line has none. Remove them."]
-    shifts = {record.name: trigger_shift(steps, record) for record in records}
-    bounds = ("min_time_s", "max_time_s", "min_velocity_m_per_s", "max_velocity_m_per_s")
-    if (mute is None or all(getattr(mute, bound) is None for bound in bounds)) and not any(
-        shifts.values()
-    ):
+    if muting_keeps_everything(steps, records):
         return [
             f"{where}Shift and Mute keep everything: give Mute a time or a velocity, or remove "
             "them."
         ]
     problems: list[str] = []
+    shifts = {record.name: trigger_shift(steps, record) for record in records}
     # At least one sample kept after the slowest arrival: the trace at the shot never emptied.
     sample_s = 1 / profile.sampling_frequency_hz
     pulse = None if mute is None else mute.pulse_duration_at(profile.sampling_frequency_hz)

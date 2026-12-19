@@ -40,16 +40,53 @@ References:
   https://doi.org/10.1039/B509983H
 """
 
+import math
+from collections.abc import Mapping
 from typing import Annotated
 
 import sigpipe_core
 
+from sigpipe.objects.inversion.inversion import FreeLayers
 from sigpipe.objects.model import Array, Model, array_schema
 
 from .curves import NOISE_BOUNDS, Curve, core_curves
 
 # A layer is at least this fraction of its top's depth thick (a gap in the logarithm of depth).
 MIN_THICKNESS_RATIO = 0.15
+# The parameter each move whose step adapts moves (sigpipe-core's Steps): a layer's Vs or every
+# Vs together, an interface's depth or every depth together, the noise factor.
+STEPPED_PARAMETERS = {
+    "shear_velocity": "shear_velocity",
+    "shift": "shear_velocity",
+    "interface": "depth",
+    "stretch": "depth",
+    "noise_factor": "noise_factor",
+}
+
+
+def whole_range_moves(prior: FreeLayers, steps: Mapping[str, float]) -> tuple[str, ...]:
+    """The moves whose step (`steps`, in the logarithm of the value moved, as the chains ran
+    them) spans their parameter's whole range in `prior` (STEPPED_PARAMETERS; the noise factor's
+    NOISE_BOUNDS): their draws then as good as uniform there, their step no fraction of the
+    value. A range not known spans nothing."""
+    log_spans = {
+        "shear_velocity": _log_span(
+            prior.min_shear_velocity_m_per_s, prior.max_shear_velocity_m_per_s
+        ),
+        "depth": _log_span(prior.min_depth_m, prior.max_depth_m),
+        "noise_factor": _log_span(*NOISE_BOUNDS),
+    }
+    return tuple(
+        move
+        for move, step in steps.items()
+        if (span := log_spans[STEPPED_PARAMETERS[move]]) is not None and step >= span
+    )
+
+
+def _log_span(low: float | None, high: float | None) -> float | None:
+    """The span of a range from `low` to `high` in the logarithm of its values; None where a
+    bound is not known."""
+    return None if low is None or high is None else math.log(high / low)
 
 
 class Space(Model):

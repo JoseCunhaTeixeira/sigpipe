@@ -7,6 +7,9 @@ import importlib.util
 import os
 import sys
 
+# keras's backend unless the program names another (KERAS_BACKEND): torch, sigpipe's silex extra's.
+DEFAULT_KERAS_BACKEND = "torch"
+
 
 class _StubTensorShape:
     pass
@@ -31,7 +34,7 @@ def prepare_keras() -> None:
     TensorFlow tensors, which a torch-backend model never makes. TensorFlow has no wheels for
     Python 3.14: without the stub keras-nlp, and keras's model loading, cannot import. To remove
     once keras-hub imports those converters lazily or TensorFlow ships 3.14 wheels."""
-    os.environ.setdefault("KERAS_BACKEND", "torch")
+    os.environ.setdefault("KERAS_BACKEND", DEFAULT_KERAS_BACKEND)
     if "tensorflow" in sys.modules or importlib.util.find_spec("tensorflow") is not None:
         return
     stub = importlib.util.module_from_spec(

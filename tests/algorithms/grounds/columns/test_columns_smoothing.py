@@ -69,3 +69,12 @@ def test_a_column_carried_down_to_a_whole_number_of_steps_is_smoothed() -> None:
     smooth = smoothed_column(column, depth_step_m=0.01, max_depth_m=3.16)
 
     np.testing.assert_allclose(smooth.shear_velocities_m_per_s, 200.0)
+
+
+def test_a_column_smoothed_down_to_its_bottom_is_as_deep() -> None:
+    # Smoothed every 0.01 m down to 1.11 m, 1.11 / 0.01 a hair over 111 in floats: 111 layers.
+    column = layered((0.5,), (200.0,), (400.0,), (1_800.0,))
+
+    smooth = smoothed_column(column, depth_step_m=0.01, max_depth_m=1.11)
+
+    assert smooth.layer_count == 111

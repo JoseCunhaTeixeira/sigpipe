@@ -26,9 +26,14 @@ ARTEFACT_SPEED_M_PER_S = 30.0
 # an artefact (an alias at one receiver spacing, a correlation's zero lag, the edge of what the
 # window resolves), never a mode: the pickers drop it, a pick's measures count its points.
 CONSTANT_WAVELENGTH_SLOPE_RATIO = 0.8
-# A step steeper than this |d ln v / d ln f| is a jump onto another ridge: a ridge turns less
-# steeply. The pickers link no steeper step, a curve's measures count it a mode jump.
+# How steeply a ridge turns over most of its band, |d ln v / d ln f|: the tracker reads a rise
+# this steep onto a faster ridge it comes back from (a steep branch, its knee, turns more steeply
+# over a short span, down to BREAK_SLOPE).
 JUMP_SLOPE = 2.0
+# The steepest a ridge falls with frequency, |d ln v / d ln f|, at a steep branch or its knee: the
+# tracker's runs link no steeper step (Picking.break_slope's default), and a curve's measures read
+# a steeper fall between two picks as a jump onto another ridge.
+BREAK_SLOPE = 4.0
 # A point is on the data when its velocity is within this fraction of its column's brightest one:
 # the data, not the tracker's smoothing, drew it.
 ON_DATA_VELOCITY_FRACTION = 0.1
@@ -140,7 +145,7 @@ class Picking(Model):
         "bridged over at most this many Hz, a wider gap ends the run; null: every kept point.",
     )
     break_slope: Positive = Field(
-        default=4.0,
+        default=BREAK_SLOPE,
         description="A step between consecutive kept points steeper than this |d ln v / d ln f| "
         "ends the run: the pick jumped off its ridge. A ridge turning fast (a steep branch, its "
         "knee) steps less.",

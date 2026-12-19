@@ -13,6 +13,7 @@ from sigpipe.applications.line.picking import (
     CURVES_FILE,
     FIGURE_FILE,
     load_curves,
+    load_mode_0,
     remove_pick,
     save_curves,
     save_pick,
@@ -109,8 +110,11 @@ def test_removing_the_last_curve_removes_the_file(image: DispersionImage, tmp_pa
     assert [curve.mode for curve in left] == [0]
     assert remove_pick(tmp_path, image, 0) == ()
     assert not (tmp_path / CURVES_FILE).exists()
-    with pytest.raises(ValueError, match="No curve of rayleigh_0"):
+    # One wording wherever a mode's curve is missing, the window's folder not named.
+    with pytest.raises(ValueError, match=r"^No curve of mode 0 picked\.$"):
         remove_pick(tmp_path, image, 0)
+    with pytest.raises(ValueError, match=r"^No curve of mode 0 picked\.$"):
+        load_mode_0(tmp_path)
 
 
 def test_the_lasso_picks_the_ridge_inside_it(image: DispersionImage) -> None:

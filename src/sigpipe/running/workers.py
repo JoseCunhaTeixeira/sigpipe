@@ -4,6 +4,7 @@ takes. Importable before numpy loads (nothing of sigpipe's is imported here)."""
 
 import math
 import os
+from contextlib import suppress
 from pathlib import Path
 
 # This process's cgroup (v2) and where cgroups are, on Linux: a container's or a service's
@@ -36,38 +37,51 @@ def one_thread_each() -> None:
         os.environ.setdefault(name, "1")
 
 
-def _cgroup_value(name: str) -> str | None:
-    """This process's own cgroup's file `name` (cpu.max, memory.max), as text; None where there is
-    none (no cgroup v2: macOS, Windows, an older Linux)."""
+def _cgroup_values(name: str) -> list[str]:
+    """File `name` (cpu.max, memory.max) of this process's cgroup and of each one it lies in, up
+    to the root, as text, where each has it: the kernel keeps a process to the lowest of their
+    limits (a service inside a limited container, a scope under a limited slice). None where
+    there is no cgroup (v2: macOS, Windows, an older Linux)."""
     try:
         path = next(
             line.removeprefix("0::")
             for line in CGROUP_FILE.read_text().splitlines()
             if line.startswith("0::")
         )
-        return (CGROUPS_FOLDER / path.lstrip("/") / name).read_text().strip()
     except OSError, StopIteration:
-        return None
+        return []
+    folder = CGROUPS_FOLDER / path.lstrip("/")
+    values: list[str] = []
+    for one in (folder, *folder.parents):
+        with suppress(OSError):  # none at this level
+            values.append((one / name).read_text().strip())
+        if one == CGROUPS_FOLDER:
+            break
+    return values
 
 
 def core_count() -> int | None:
-    """The cores this process may use: those it may run on, fewer where its cgroup's quota allows
+    """The cores this process may use: those it may run on, fewer where its cgroups' quotas allow
     fewer (a container started with --cpus); None where not known."""
     cores = os.process_cpu_count()
-    quota, _, period = (_cgroup_value("cpu.max") or "max").partition(" ")
     # None on macOS and Windows, where typeshed says it may be.
-    if quota != "max" and cores is not None:  # pyright: ignore[reportUnnecessaryComparison]
-        cores = min(cores, max(1, math.ceil(int(quota) / int(period))))
+    if cores is None:  # pyright: ignore[reportUnnecessaryComparison]
+        return None
+    for value in _cgroup_values("cpu.max"):
+        quota, _, period = value.partition(" ")
+        if quota != "max":
+            cores = min(cores, max(1, math.ceil(int(quota) / int(period))))
     return cores
 
 
 def memory_bytes() -> int | None:
-    """The memory this process may use, bytes: the machine's physical memory, or its cgroup's
-    limit where lower (a container started with --memory); None where neither is known."""
+    """The memory this process may use, bytes: the machine's physical memory, or its cgroups'
+    lowest limit where lower (a container started with --memory); None where neither is
+    known."""
     try:
         physical: int | None = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except AttributeError, ValueError, OSError:  # no sysconf (Windows), or not this name
         physical = None
-    limit = _cgroup_value("memory.max")
-    known = [one for one in (physical, None if limit in (None, "max") else int(limit)) if one]
+    limits = [int(value) for value in _cgroup_values("memory.max") if value != "max"]
+    known = [one for one in (physical, *limits) if one]
     return min(known) if known else None

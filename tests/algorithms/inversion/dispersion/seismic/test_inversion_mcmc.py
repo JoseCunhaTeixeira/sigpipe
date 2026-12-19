@@ -30,9 +30,11 @@ from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
 from sigpipe.algorithms.inversion.dispersion.seismic.posterior import sampled_values
 from sigpipe.algorithms.inversion.dispersion.seismic.transdimensional import (
     MIN_THICKNESS_RATIO,
+    STEPPED_PARAMETERS,
     Settings,
     Space,
     run_chain,
+    whole_range_moves,
 )
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
@@ -240,6 +242,8 @@ def test_the_data_choose_the_layers(linear_acquisition: LinearAcquisition) -> No
         "stretch",
     }
     assert all(step > 0 for step in result.step_sizes.values())
+    # Each move's parameter known: whether its step spans that parameter's whole range is told.
+    assert set(result.step_sizes) <= set(STEPPED_PARAMETERS)
     assert set(result.move_acceptance_fractions) == {
         "birth",
         "death",
@@ -498,3 +502,26 @@ def test_the_best_and_median_models_curves_are_the_samplers_own(
         )
         assert samplers is not None
         np.testing.assert_array_equal(predicted.velocities_m_per_s, samplers[0][curve.order])
+
+
+def test_a_step_past_its_parameter_s_whole_range_is_said_so() -> None:
+    # Vs 100 to 1 000 m/s (ln 10, 2.3), interfaces 1 to 30 m (ln 30, 3.4), the noise factor
+    # 1/3 to 1 (ln 3, 1.1): steps in the logarithm of the value. Past its range, a move's draws
+    # are as good as uniform in it, its step no fraction of the value.
+    prior = FreeLayers(
+        min_shear_velocity_m_per_s=100.0,
+        max_shear_velocity_m_per_s=1_000.0,
+        min_depth_m=1.0,
+        max_depth_m=30.0,
+    )
+    steps = {
+        "noise_factor": 82.9,
+        "shear_velocity": 0.2,
+        "shift": 2.4,
+        "interface": 0.5,
+        "stretch": 0.3,
+    }
+
+    assert whole_range_moves(prior, steps) == ("noise_factor", "shift")
+    # A range not known (the bounds found from the picks, not yet): no step spans it.
+    assert whole_range_moves(FreeLayers(), steps) == ("noise_factor",)

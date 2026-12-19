@@ -25,6 +25,7 @@ from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.drawing.interfaces import (
     INTERFACE_SAMPLE_STEP_IN_CELLS,
     axes,
+    axis_counts,
     drawn_depths_m,
     drawn_points_m,
     holds_points,
@@ -225,6 +226,14 @@ def test_an_interface_lies_on_the_one_over_it_where_it_is_drawn_higher() -> None
 
 
 # The picture: each cell its centre's material (the first shape holding it, else its layer).
+
+
+def test_a_drawing_s_axes_are_counted_without_building_them() -> None:
+    # As many as its axes hold; a drawing too big to build them counted all the same.
+    for drawing in (LAYERED, SECTION, SECTION.replace(span_m=(0.0, 10.3), depth_m=4.7)):
+        positions_m, elevations_m = axes(drawing)
+        assert axis_counts(drawing) == (positions_m.size, elevations_m.size)
+    assert axis_counts(SECTION.replace(depth_m=1e12)) == (21, 4_000_000_000_000)
 
 
 def test_the_layers_lie_between_the_interfaces_and_the_first_shape_on_top() -> None:

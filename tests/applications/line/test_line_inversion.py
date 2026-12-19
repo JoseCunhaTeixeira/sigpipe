@@ -112,6 +112,8 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
         None,
         "NotADirectoryError",
     ]
+    # The window holding no curve refused, the other failed.
+    assert [outcome.refused for outcome in outcomes] == [False, True, False, False]
     # Each window inverted: its result in place of the older one, which is set aside.
     for outcome in (outcomes[0], outcomes[2]):
         folder = tmp_path / outcome.unit
@@ -216,7 +218,7 @@ def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
     (changed,) = repicked
     by_unit = {outcome.unit: outcome for outcome in outcomes}
     refused = by_unit.pop(changed)
-    assert refused.error_type == "CurvesChanged"
+    assert refused.error_type == "CurvesChanged" and not refused.refused
     assert refused.message == "The window's curves changed during its inversion. Invert it again."
     assert refused.duration_s is None and refused.aside is None
     assert _as_it_was(tmp_path / changed)

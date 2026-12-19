@@ -42,6 +42,9 @@ class WindowOutcome(Model):
     status: Literal["succeeded", "failed"]
     duration_s: float | None = None  # s
     error: str | None = None  # "<type>: <message>"; the traceback in its folder's ERROR_LOG_FILE
+    # Its error a ValueError, said by the code that caught it: its data or settings refused (the
+    # code's words alone say why), not a failure.
+    refused: bool = False
     # Its units taken from the cache (caching.py): made before, by the same code, from the same
     # records with the same steps.
     cached: bool = False
@@ -92,6 +95,9 @@ class InversionOutcome(Model):
     error_type: str | None = None
     message: str | None = None
     traceback: str | None = None
+    # Its error a ValueError, said by the code that caught it: its data or settings refused (the
+    # code's words alone say why), not a failure.
+    refused: bool = False
     # Where the results it replaced were set aside, in the window's folder; None: it had none.
     aside: str | None = None
 
@@ -105,6 +111,9 @@ class PetroOutcome(Model):
     error_type: str | None = None
     message: str | None = None
     traceback: str | None = None
+    # Its error a ValueError, said by the code that caught it: its data or settings refused (the
+    # code's words alone say why), not a failure.
+    refused: bool = False
     # Where the soil column it replaced was set aside, in the window's folder; None: it had none.
     aside: str | None = None
 

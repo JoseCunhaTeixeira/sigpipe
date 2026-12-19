@@ -45,14 +45,19 @@ def sample_step_m(drawing: Drawing) -> float:
     return INTERFACE_SAMPLE_STEP_IN_CELLS * min(drawing.cell_m)
 
 
+def axis_counts(drawing: Drawing) -> tuple[int, int]:
+    """How many positions and elevations the drawing's grid has (axes), counted without building
+    them: a drawing too big to paint is told so before anything is made."""
+    (start_m, end_m), (across_m, down_m) = drawing.span_m, drawing.cell_m
+    return int(steps_at(end_m - start_m, across_m)) + 1, round(drawing.depth_m / down_m)
+
+
 def axes(drawing: Drawing) -> tuple[np.ndarray, np.ndarray]:
     """The positions of the drawing's grid (m: a cell apart from the span's start, to its end at
     most) and its elevations (m: from 0 down, a cell apart, as sigpipe's ground_grid's)."""
-    (start_m, end_m), (across_m, down_m) = drawing.span_m, drawing.cell_m
-    count = int(steps_at(end_m - start_m, across_m)) + 1
-    return start_m + across_m * np.arange(count), -down_m * np.arange(
-        round(drawing.depth_m / down_m)
-    )
+    (start_m, _), (across_m, down_m) = drawing.span_m, drawing.cell_m
+    position_count, elevation_count = axis_counts(drawing)
+    return start_m + across_m * np.arange(position_count), -down_m * np.arange(elevation_count)
 
 
 def drawn_points_m(item: AnyShape | Interface, drawing: Drawing) -> np.ndarray:

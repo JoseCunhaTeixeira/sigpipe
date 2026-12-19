@@ -323,6 +323,26 @@ def test_a_part_of_a_whole_is_a_fraction() -> None:
     assert found == []
 
 
+# Nor does a text (a comment, a description, a test's name): share as a noun, of a part of a
+# whole, written before or after what it is a part of.
+PART_OF_A_WHOLE_TEXT = re.compile(
+    r"(?:(?<![a-z])(?:the|a|its|their)[ _]|'s )share(?![a-z])|(?<![a-z])share[ _]of(?![a-z])",
+    re.IGNORECASE,
+)
+
+
+def test_a_text_says_fraction_for_a_part_of_a_whole() -> None:
+    found = [
+        f"{path.relative_to(SOURCE.parents[1])}:{number}: {line.strip()}"
+        for folder in CODE
+        for path in sorted(folder.rglob("*.py"))
+        if path != Path(__file__)
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if PART_OF_A_WHOLE_TEXT.search(line)
+    ]
+    assert found == []
+
+
 # One way for a bounded float: Finite, Positive and NonNegative (objects/model.py), with the
 # field's other bounds in its Field. No pydantic type of the kind, no `float` with a bound in its
 # Field nor an `Annotated[float, Field(...)]` written out, no allow_inf_nan: the infinities are

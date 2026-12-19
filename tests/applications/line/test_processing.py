@@ -74,6 +74,7 @@ from sigpipe.applications.line.processing import (
     LineProcessing,
     ProcessingMode,
     check_line,
+    muting_keeps_everything,
     read_record,
     shot_time,
     trigger_shift,
@@ -82,7 +83,7 @@ from sigpipe.applications.line.processing import (
 from sigpipe.applications.line.runner import preprocess_records, process_windows, run_line
 from sigpipe.io.profile_folder import read_profile, read_stream
 from sigpipe.objects.acquisition.acquisition import known_acquisition
-from sigpipe.objects.acquisition.profile import ProfileKind
+from sigpipe.objects.acquisition.profile import ProfileKind, Record
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.inversion.inversion import FixedLayers, FreeLayers, LayerPrior, Sampling
@@ -90,6 +91,7 @@ from sigpipe.objects.measures.limits import ModelLimits
 from sigpipe.objects.measures.report import ModelReport, SignalReport, report_path, reported
 from sigpipe.objects.records.spectra import TraceSpectra
 from sigpipe.objects.records.stream import Stream
+from sigpipe.pipelines.step import Step
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.files import Plot, Save
 from sigpipe.pipelines.steps.records import (
@@ -484,6 +486,8 @@ def test_a_window_that_fails_says_why_and_the_run_goes_on(
     assert [window.status for window in manifest.windows] == ["failed"] * 3
     for window in manifest.windows:
         assert window.error is not None and "Lower its threshold." in window.error
+        # A refusal of the settings (NoSegmentSelected, a ValueError), said so by its catcher.
+        assert window.refused
         assert "Lower its threshold." in (folder / window.folder / ERROR_LOG_FILE).read_text()
     assert [record.status for record in manifest.records] == ["succeeded"]
     assert load_manifest(manifest.run_id, processing_folder) == manifest
@@ -588,6 +592,23 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Pat
     given = with_step(muting, Shift, trigger_time_s=0.005)
     assert trigger_shift(given.records, record) == pytest.approx(0.005)
     assert trigger_shift(ACTIVE.records, record) == 0.0
+
+
+def test_a_muting_keeps_everything_with_no_bound_and_no_record_moved(records_folder: Path) -> None:
+    records = read_profile(records_folder / "shots").records  # their files say no trigger
+    moved = (records[0].replace(trigger_time_s=0.02), *records[1:])  # as its file would say
+
+    def keeps(steps: tuple[Step, ...], of: tuple[Record, ...] = records) -> bool:
+        return muting_keeps_everything(with_records(ACTIVE, *steps).records, of)
+
+    # As check_line refuses it: no time nor velocity to mute by, no record moved by its trigger.
+    assert keeps((Shift(), Mute()))
+    assert keeps((Mute(),)) and keeps((Shift(),))
+    assert not keeps((Shift(), Mute(max_velocity_m_per_s=1_500.0)))
+    assert not keeps((Shift(trigger_time_s=0.01), Mute()))
+    assert not keeps((Shift(), Mute()), moved)
+    # No Shift nor Mute: nothing to refuse.
+    assert not keeps(())
 
 
 def test_a_muted_record_is_measured_as_it_was_before_its_muting(

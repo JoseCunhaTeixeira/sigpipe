@@ -294,10 +294,8 @@ class Sampling(Model):
     @property
     def discarded_count(self) -> int:
         """The first iterations each chain discards (its burn-in): burn_in_count, or a quarter of
-        iteration_count when it is not given."""
-        if self.burn_in_count is not None:
-            return self.burn_in_count
-        return max(1, self.iteration_count // 4)
+        iteration_count when it is not given (discarded_count)."""
+        return discarded_count(self.iteration_count, self.burn_in_count)
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -308,6 +306,23 @@ class Sampling(Model):
                 f"every {SAVE_EVERY} iterations after the burn-in."
             )
         return self
+
+
+def discarded_count(iteration_count: int, burn_in_count: int | None) -> int:
+    """The first of `iteration_count` iterations a chain discards: `burn_in_count`, or a quarter
+    of them, one at least, when it is not given."""
+    if burn_in_count is not None:
+        return burn_in_count
+    return max(1, iteration_count // 4)
+
+
+def fewest_iteration_count(burn_in_count: int | None) -> int:
+    """The fewest iterations Sampling takes with `burn_in_count` (None: a quarter of them): those
+    that leave SAVE_EVERY after the burn-in, one model kept."""
+    count = SAVE_EVERY + (burn_in_count or 1)
+    while count - discarded_count(count, burn_in_count) < SAVE_EVERY:
+        count += 1
+    return count
 
 
 def one_curve_of_each_kind(curves: Sequence[DispersionCurve]) -> None:

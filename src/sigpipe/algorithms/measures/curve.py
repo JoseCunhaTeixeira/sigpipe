@@ -12,10 +12,11 @@ from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
     min_resolvable_wavelength,
 )
-from sigpipe.algorithms.measures.pick import gap_steps, measure_pick
+from sigpipe.algorithms.measures.pick import measure_pick, pick_gaps
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, DispersionImage
 from sigpipe.objects.dispersion.picking import (
-    JUMP_SLOPE,
+    BREAK_SLOPE,
+    CONSTANT_WAVELENGTH_SLOPE_RATIO,
     ON_DATA_VELOCITY_FRACTION,
     REACHED_WAVELENGTH_IN_WINDOW_LENGTHS,
 )
@@ -124,7 +125,9 @@ def measure_curve(
     # A point on a limit is within it (WAVELENGTH_MARGIN_FRACTION).
     # Each fraction weighs a point by the metres of wavelength it covers (_metres_covered): what
     # its limit was set on, whatever the curve's spacing.
-    covered_m = _metres_covered(frequencies_hz, wavelengths_m)
+    covered_m = _metres_covered(
+        frequencies_hz, wavelengths_m, pick_gaps(image, curve, np.sort(frequencies_hz))
+    )
     weighed = f"{points}, by the metres of wavelength each covers"
     min_wavelength_m = min_resolvable_wavelength(image.acquisition)
     aliased = _past(wavelengths_m, min_wavelength_m or None, below=True)
@@ -170,11 +173,12 @@ def measure_curve(
     # The wavelengths the curve spans, as a ratio: however many its points, a narrow span
     # resolves no layered model.
     wavelength_ratio = float(wavelengths_m.max() / wavelengths_m.min()) if point_count else None
-    # The pick jumped onto another mode: a steep step between points consecutive in frequency
-    # (jump_steps), read on the points the curve was picked from where it keeps them (smoothing
-    # spreads a step over several of the curve's points, each under the limit), or a slide onto a
-    # faster one over many, on the curve (slide_of). The ridge's own bumps, which rise and fall
-    # back, are neither; by wavelength their two sides would interleave as a jump's do.
+    # The pick jumped onto another mode: a step between points consecutive in frequency that no
+    # one mode makes (jump_steps), read on the points the curve was picked from
+    # where it keeps them (smoothing spreads a step over several of the curve's points, each under
+    # the limit), or a slide onto a faster one over many, on the curve (slide_of). The ridge's own
+    # bumps, which rise and fall back, are neither; by wavelength their two sides would interleave
+    # as a jump's do.
     by_frequency = np.argsort(frequencies_hz, kind="stable")
     sorted_frequencies_hz, sorted_velocities_m_per_s = (
         frequencies_hz[by_frequency],
@@ -317,18 +321,19 @@ def measure_curve(
 WAVELENGTH_MARGIN_FRACTION = 1e-5
 
 
-def _metres_covered(frequencies_hz: np.ndarray, wavelengths_m: np.ndarray) -> np.ndarray:
+def _metres_covered(
+    frequencies_hz: np.ndarray, wavelengths_m: np.ndarray, gaps: np.ndarray
+) -> np.ndarray:
     """The metres of wavelength each point of a curve covers along it, in frequency order: half
     the way to each neighbour, an end point as far out as in, so points every metre cover 1 m
-    each. A gap between two runs of the pick (gap_steps: nothing picked there): the points beside
-    it cover their own run's side as far out as in, none of the gap. All alike where they cover none: a single point, or all at one
-    wavelength."""
+    each. A gap between two runs of the pick (`gaps`, of the steps in frequency order: nothing
+    picked there, pick_gaps): the points beside it cover their own run's side as far out as in,
+    none of the gap. All alike where they cover none: a single point, or all at one wavelength."""
     covered_m = np.ones(wavelengths_m.size)
     if wavelengths_m.size < 2:
         return covered_m
     by_frequency = np.argsort(frequencies_hz, kind="stable")
     steps_m = np.abs(np.diff(wavelengths_m[by_frequency].astype(float)))
-    gaps = gap_steps(steps_m)
     # Each point's step on either side, None (nan) past an end or across a gap.
     before_m = np.concatenate(([np.nan], np.where(gaps, np.nan, steps_m)))
     after_m = np.concatenate((np.where(gaps, np.nan, steps_m), [np.nan]))
@@ -371,15 +376,17 @@ def _fraction_covered(within: np.ndarray, covered_m: np.ndarray) -> float | None
 
 
 def jump_steps(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> np.ndarray:
-    """The relative velocity step from each point to the next (`frequencies_hz` sorted), where it is
-    steeper than JUMP_SLOPE, 0 elsewhere: a step onto another mode, not the ridge's dispersion
-    across a gap in the picks (a lasso's, around a streak), which changes the velocity less
-    steeply. Empty under 2 points."""
-    log_frequencies = np.log(frequencies_hz)
-    log_velocities = np.log(velocities_m_per_s)
-    steps = np.abs(np.expm1(np.diff(log_velocities)))
-    slopes = np.abs(np.diff(log_velocities)) / np.maximum(np.diff(log_frequencies), 1e-9)
-    return np.where(slopes > JUMP_SLOPE, steps, 0.0)
+    """The relative velocity step from each point to the next (`frequencies_hz` sorted) where no
+    one mode steps so, 0 elsewhere: a rise nearly as steep as a constant wavelength or steeper
+    (CONSTANT_WAVELENGTH_SLOPE_RATIO: a mode's wavelength never grows with frequency), or a fall
+    steeper than a ridge's steep branch (BREAK_SLOPE), between two points however far apart.
+    Empty under 2 points."""
+    log_steps = np.diff(np.log(velocities_m_per_s))
+    log_spans = np.diff(np.log(frequencies_hz))
+    jumped = (log_steps >= CONSTANT_WAVELENGTH_SLOPE_RATIO * log_spans) | (
+        log_steps < -BREAK_SLOPE * log_spans
+    )
+    return np.where(jumped, np.abs(np.expm1(log_steps)), 0.0)
 
 
 class Slide(Model):

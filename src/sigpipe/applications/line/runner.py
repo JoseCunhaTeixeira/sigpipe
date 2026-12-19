@@ -181,8 +181,12 @@ def run_line(
                 else:
                     nothing_kept = True
                 raise failed.error from None
-            except Exception:  # as it starts, or in the records' stage: no window yet
-                nothing_kept = True
+            except Exception as error:  # as it starts, in the records' stage, or once done
+                if finished:
+                    log = write_error_log(error, run_folder)
+                    written(records, tuple(finished), ended="failed", error=log)
+                else:
+                    nothing_kept = True
                 raise
             return written(records, outcomes, ended="completed")
     finally:
@@ -295,7 +299,7 @@ def preprocess_records(
             for future in finished(executor, futures, stop):
                 index, record, folder, _ = futures.pop(future)
                 commit(folder)
-                duration_s, error = _finish(future, folder)
+                duration_s, error, _ = _finish(future, folder)
                 outcomes[index] = RecordOutcome(
                     name=record.name,
                     folder=f"{RECORDS_FOLDER}/{folder.name}",
@@ -418,7 +422,7 @@ def process_windows(
                     else []
                 )
                 commit(folder)
-                duration_s, error = _finish(future, folder)
+                duration_s, error, refused = _finish(future, folder)
                 if cache is not None and key is not None and error is None:
                     cache.keep(key, folder, made)
                 add_outcome(
@@ -428,6 +432,7 @@ def process_windows(
                         status="succeeded" if error is None else "failed",
                         duration_s=duration_s,
                         error=error,
+                        refused=refused,
                         min_distance_m=built.min_distance_m,
                         max_distance_m=built.max_distance_m,
                     )
@@ -461,12 +466,13 @@ def _failed(window: Window, folder: Path, error: str) -> WindowOutcome:
     )
 
 
-def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | None]:
-    """A finished task's duration, or its error (write_error_log)."""
+def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | None, bool]:
+    """A finished task's duration, or its error (write_error_log) and whether it is a refusal
+    (a ValueError: its data or settings refused)."""
     try:
-        return future.result(), None
+        return future.result(), None, False
     except Exception as exc:
-        return None, write_error_log(exc, folder)
+        return None, write_error_log(exc, folder), isinstance(exc, ValueError)
 
 
 def _process_record(

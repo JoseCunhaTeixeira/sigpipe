@@ -1,5 +1,4 @@
 import math
-import sys
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -168,24 +167,27 @@ def test_the_low_end_cut_off_a_chain_is_what_its_trim_dropped(
     image = _shot([(mode_0, 1.0)], noise=0.3)
     dropped_hz: list[list[float]] = []
     judged_hz: list[list[float]] = []
-    low_end, trend = modes._low_end, modes.chains.trend  # pyright: ignore[reportPrivateUsage]
+    trimmed, trend = modes._trimmed, modes.chains.trend  # pyright: ignore[reportPrivateUsage]
 
     def dropping_inside(
-        frequencies_hz: np.ndarray, velocities: np.ndarray, kept: np.ndarray, *rest: float
+        found: modes.chains.Peaks,
+        chain: np.ndarray,
+        frequencies_hz: np.ndarray,
+        resolutions: np.ndarray,
+        max_low_fall: float | None,
+        length_m: float,
     ) -> np.ndarray:
-        keep = low_end(frequencies_hz, velocities, kept, *rest)
-        # The chains' trim alone (other picks' low ends are cut alike).
-        caller = sys._getframe(1).f_code.co_name  # pyright: ignore[reportPrivateUsage]
-        if caller == "trimmed" and keep.all() and keep.size > 4:
+        keep = trimmed(found, chain, frequencies_hz, resolutions, max_low_fall, length_m)
+        if keep.all() and keep.size > 4:
             keep[[1, 2]] = False
-            dropped_hz.append(frequencies_hz[~keep].tolist())
+            dropped_hz.append(frequencies_hz[found.columns[chain[~keep]]].tolist())
         return keep
 
-    def judging(found: object, chain: np.ndarray, frequencies_hz: np.ndarray) -> float:
-        judged_hz.append(frequencies_hz[found.columns[chain]].tolist())  # type: ignore[attr-defined]
-        return trend(found, chain, frequencies_hz)  # type: ignore[arg-type]
+    def judging(found: modes.chains.Peaks, chain: np.ndarray, frequencies_hz: np.ndarray) -> float:
+        judged_hz.append(frequencies_hz[found.columns[chain]].tolist())
+        return trend(found, chain, frequencies_hz)
 
-    monkeypatch.setattr(modes, "_low_end", dropping_inside)
+    monkeypatch.setattr(modes, "_trimmed", dropping_inside)
     monkeypatch.setattr(modes.chains, "trend", judging)
     _curves(image)
 

@@ -58,3 +58,24 @@ def test_the_memory_is_the_cgroup_s_limit_where_lower(
     assert memory_bytes() == min(physical, 1_000_000_000)
     _cgroup(monkeypatch, tmp_path / "free", memory_max="max")
     assert memory_bytes() == physical
+
+
+def test_a_limit_set_on_a_parent_cgroup_is_kept_to(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 12)
+    physical = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    # A service in a slice: the slice allows 2 cores and 1 GB, the service no less.
+    (tmp_path / "proc_cgroup").write_text("0::/slice/service\n")
+    for folder, cpu_max, memory_max in (
+        ("slice", "200000 100000", "1000000000"),
+        ("slice/service", "max 100000", "max"),
+    ):
+        (tmp_path / "cgroups" / folder).mkdir(parents=True)
+        (tmp_path / "cgroups" / folder / "cpu.max").write_text(cpu_max)
+        (tmp_path / "cgroups" / folder / "memory.max").write_text(memory_max)
+    monkeypatch.setattr(workers, "CGROUP_FILE", tmp_path / "proc_cgroup")
+    monkeypatch.setattr(workers, "CGROUPS_FOLDER", tmp_path / "cgroups")
+
+    assert core_count() == 2
+    assert memory_bytes() == min(physical, 1_000_000_000)

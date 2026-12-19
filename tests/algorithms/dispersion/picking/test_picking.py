@@ -591,6 +591,28 @@ def test_a_pick_in_short_pieces_keeps_the_fewest_points_on_the_grid() -> None:
     assert on_a_grid
 
 
+def test_a_wavelength_held_a_hair_past_the_grids_is_met_once() -> None:
+    # In frequency order, points at 25.5, 24.9991, 24.9982 and 24.5 steps of the 10 % grid: the
+    # curve meets its wavelength of 25 steps at the second point, then holds a hair past it.
+    wavelengths_m = np.exp(np.array([25.5, 24.9991, 24.9982, 24.5]) * np.log1p(0.1))
+    curve = _picked(200.0 / wavelengths_m, np.full(4, 200.0))
+
+    resampled = resample_wavelength(curve, step_fraction=0.1)
+
+    np.testing.assert_allclose(resampled.wavelengths_m, [1.1**25])
+
+
+def test_picks_standing_alone_are_resampled_into_no_point() -> None:
+    # Picks every tenth column of a 0.5 Hz image (5 Hz apart): each a run of its own, dropped.
+    # Nothing is made up between them, where resampling them as one curve would draw chords.
+    frequencies_hz = np.arange(10.0, 56.0, 5.0)
+    curve = _picked(frequencies_hz, 150.0 + 250.0 * np.exp(-frequencies_hz / 15.0))
+
+    resampled = resample_runs(curve, np.arange(frequencies_hz.size) * 10, min_point_count=5)
+
+    assert resampled.frequencies_hz.size == 0
+
+
 def test_resolvable_wavelengths_follow_the_ground() -> None:
     # Receivers 2 m apart, then 1 m, the last one 1 m higher: lengths along the ground.
     receivers = (

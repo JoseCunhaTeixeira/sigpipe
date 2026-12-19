@@ -7,7 +7,7 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
-from sigpipe.objects.grounds.velocity_model import VelocityModel
+from sigpipe.objects.grounds.velocity_model import VelocityModel, cell_count
 
 
 def smoothed_column(
@@ -39,7 +39,11 @@ def smoothed_column(
             name: np.concatenate((profile, np.full(extra_depths_m.size, profile[-1])))
             for name, profile in profiles.items()
         }
-    smooth_depths_m = np.arange(depths_m[0], depths_m[-1], depth_step_m)
+    # The cells from the surface down to the bottom, counted with a margin (not np.arange's
+    # floats, which may take one past it).
+    smooth_depths_m = depths_m[0] + depth_step_m * np.arange(
+        cell_count(depths_m[-1] - depths_m[0], depth_step_m)
+    )
     return VelocityModel(
         thicknesses_m=np.full(smooth_depths_m.size, depth_step_m),
         position=column.position,

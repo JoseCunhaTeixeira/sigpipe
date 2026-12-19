@@ -103,7 +103,7 @@
       {
         "name": "max_jump",
         "kind": "fraction",
-        "value": 0.087,
+        "value": 0.0,
         "threshold": 0.3,
         "bound": "max",
         "passed": true,
@@ -269,7 +269,7 @@
     "aliased_fraction": 0.05821483596794264,
     "beyond_reach_fraction": 0.18028802818728942,
     "wavelength_ratio": 15.863092971714952,
-    "largest_jump": 0.0865027825071397,
+    "largest_jump": 0.0,
     "air_wave_fraction": 0.08804764167286229,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.16324863429711384
@@ -378,7 +378,7 @@
       {
         "name": "max_jump",
         "kind": "fraction",
-        "value": 0.064,
+        "value": 0.0,
         "threshold": 0.3,
         "bound": "max",
         "passed": true,
@@ -517,7 +517,7 @@
     "aliased_fraction": 0.14961283151981328,
     "beyond_reach_fraction": 0.0,
     "wavelength_ratio": 6.727499949325611,
-    "largest_jump": 0.06432204100587668,
+    "largest_jump": 0.0,
     "air_wave_fraction": 0.0,
     "wavelength_trend_ratio": 1.0,
     "median_relative_uncertainty": 0.10240596725173721

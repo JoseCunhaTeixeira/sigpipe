@@ -177,7 +177,9 @@ class ImageLimits(Model):
         "the\ndemo hold one in 52 to 60 % of theirs, 5-receiver ones in 87 to 95 %.",
     )
     min_band_fraction: Positive = Field(
-        default=0.5, le=1, description="The usable band's share the coherent band covers, at least."
+        default=0.5,
+        le=1,
+        description="The fraction of the usable band the coherent band covers, at least.",
     )
     min_velocity_floor_m_per_s: Positive = Field(
         default=ARTEFACT_SPEED_M_PER_S,
@@ -231,8 +233,9 @@ class CurveLimits(Model):
     )
     max_jump: Positive = Field(
         default=0.3,
-        description="Relative velocity step between points consecutive in frequency, steeper "
-        "than a ridge turns (the points the curve was picked from, where it keeps them, before "
+        description="Relative velocity step between points consecutive in frequency that no "
+        "one mode makes, rising as a constant wavelength does or falling more steeply than a "
+        "ridge's steep branch (the points the curve was picked from, where it keeps them, before "
         "smoothing spread a step; else the curve's), or rise over a stretch of the curve where it "
         "slides onto a faster mode and does not come back, at most: beyond it the pick jumped "
         "onto another mode.",

@@ -10,7 +10,7 @@ from sigpipe.algorithms.dispersion.picking.box import pick_box
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import noise_floor, shortest_picked_wavelength
-from sigpipe.algorithms.measures.curve import measure_curve, slide_of
+from sigpipe.algorithms.measures.curve import jump_steps, measure_curve, slide_of
 from sigpipe.algorithms.measures.image import (
     background,
     coherent_columns,
@@ -327,7 +327,7 @@ def test_an_images_measures_say_what_they_cover() -> None:
     assert all(measure.of == "image" and measure.over for measure in report.measures)
 
 
-def test_an_images_coherent_share_of_the_usable_band_is_at_most_all_of_it() -> None:
+def test_an_images_coherent_fraction_of_the_usable_band_is_at_most_all_of_it() -> None:
     # Coherent over the whole image, its records usable from 10 to 40 Hz: all of that band, never
     # more, however far beyond it the image is coherent.
     report = measure_image(_image(_ridge(MODE_0) * 0.8), ImageLimits(), (10.0, 40.0))
@@ -413,6 +413,51 @@ def test_a_lasso_curve_s_image_measures_leave_out_the_gap_between_its_runs() -> 
         curve.frequencies_hz.max() >= FREQUENCIES_HZ
     )
     assert report.pick.point_count <= np.count_nonzero(within & ~in_gap)
+    assert report.pick.on_data_fraction == 1.0
+
+
+@pytest.mark.parametrize(
+    ("frequencies_hz", "velocities_m_per_s", "jump"),
+    [
+        # A steep branch's own fall between two 1 Hz columns; a gentle rise.
+        ((8.0, 9.0), (332.0, 220.0), 0.0),
+        ((20.0, 26.0), (200.0, 215.0), 0.0),
+        # A rise no mode's wavelength makes, between two 1 Hz columns; a fall steeper than a
+        # steep branch's.
+        ((12.0, 13.0), (200.0, 300.0), 0.5),
+        ((20.0, 20.5), (300.0, 180.0), 0.4),
+    ],
+)
+def test_a_step_between_two_picks_is_a_jump_where_no_one_mode_steps_so(
+    frequencies_hz: tuple[float, float], velocities_m_per_s: tuple[float, float], jump: float
+) -> None:
+    steps = jump_steps(np.array(frequencies_hz), np.array(velocities_m_per_s))
+
+    np.testing.assert_allclose(steps, [jump])
+
+
+def test_a_box_over_picks_standing_alone_is_refused() -> None:
+    # The ridge only every tenth column (5 Hz apart): each pick a run of its own, none kept, and
+    # no curve made up across the gaps between them.
+    held = np.arange(FREQUENCIES_HZ.size) % 10 == 0
+    image = _image(np.where(held[:, None], _ridge(MODE_0), 0.0))
+
+    with pytest.raises(ValueError, match="the bounds keep 0 of the curve's points, too few"):
+        pick_box(image, [Box(mode=0)], resample_over_wavelength=True)
+
+
+def test_a_lasso_curve_s_narrow_gaps_are_read_from_its_picks() -> None:
+    # A ridge the image holds to 20 Hz, then 2 Hz on and 4 Hz off: picks more than two columns
+    # apart are a gap the lasso's curve does not cross, however narrow beside its points' spacing.
+    # Every pick is on the data: so is the curve, its gaps' rows not read.
+    held = (FREQUENCIES_HZ <= 20) | ((FREQUENCIES_HZ - 20) % 6 > 4)
+    image = _image(np.where(held[:, None], _ridge(MODE_0), 0.0))
+    upper = [(float(f), float(v) * 1.2) for f, v in zip(FREQUENCIES_HZ, MODE_0, strict=True)]
+    lower = [(float(f), float(v) * 0.8) for f, v in zip(FREQUENCIES_HZ, MODE_0, strict=True)]
+    curve = pick_lasso(image, upper + lower[::-1], 0)
+
+    report = measure_curve(image, curve, CurveLimits())
+
     assert report.pick.on_data_fraction == 1.0
 
 
@@ -532,6 +577,55 @@ def test_a_box_pick_stepping_onto_a_faster_ridge_is_a_jump_however_smoothed() ->
     )
 
     assert jump.value is not None and jump.value > limit and not jump.passed
+
+
+def test_a_box_pick_stepping_up_onto_a_faster_ridge_is_a_jump() -> None:
+    # A box over mode 0 and a mode 60 % faster, the brighter from 20 Hz up: the pick steps up
+    # between two columns, against mode 0's fall. Its picks keep the step whole.
+    faster = (FREQUENCIES_HZ >= 20)[:, None]
+    image = _image(
+        _ridge(1.6 * MODE_0, np.where(faster, 0.8, 0.2))
+        + _ridge(MODE_0, np.where(faster, 0.2, 0.8))
+    )
+    picked = pick_box(
+        image,
+        [Box(mode=0, min_frequency_hz=8.0, max_frequency_hz=45.0)],
+        resample_over_wavelength=True,
+    )
+    assert picked is not None
+    (curve,) = picked.curves
+
+    jump = next(
+        one for one in measure_curve(image, curve, CurveLimits()).measures if one.name == "max_jump"
+    )
+
+    assert jump.value is not None and jump.value > CurveLimits().max_jump and not jump.passed
+
+
+def test_a_steep_branch_of_mode_0_picked_across_dark_columns_is_no_jump() -> None:
+    # Mode 0 rising at low frequency at a log-log slope of 2.5 from 18 down to 14 Hz, as a ridge
+    # turns (the tracker links steps up to its break slope), its columns 15.5 to 17 Hz dark: the
+    # tracker bridges them, its picks beside them 32 % apart over a sixth in frequency, the
+    # ridge's own fall over that span, not a jump onto another mode.
+    velocities_m_per_s = np.where(
+        FREQUENCIES_HZ >= 18,
+        200 * (18 / FREQUENCIES_HZ) ** 0.2,
+        np.where(
+            FREQUENCIES_HZ >= 14,
+            200 * (18 / FREQUENCIES_HZ) ** 2.5,
+            200 * (18 / 14) ** 2.5 * (14 / FREQUENCIES_HZ) ** 0.2,
+        ),
+    )
+    dark = ((FREQUENCIES_HZ >= 15.5) & (FREQUENCIES_HZ <= 17.0))[:, None]
+    image = _image(_ridge(velocities_m_per_s, np.where(dark, 0.0, 0.8)))
+    curve = _mode_0(image)
+    assert curve.frequencies_hz.min() < 14 and curve.frequencies_hz.max() > 40
+
+    jump = next(
+        one for one in measure_curve(image, curve, CurveLimits()).measures if one.name == "max_jump"
+    )
+
+    assert jump.passed
 
 
 def _jump(frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray) -> float:

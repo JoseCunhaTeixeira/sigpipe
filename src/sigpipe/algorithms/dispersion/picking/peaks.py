@@ -249,19 +249,21 @@ def _crossings(
     met_steps: list[np.ndarray] = []
     met_velocities: list[np.ndarray] = []
     met_velocity_stds_m_per_s: list[np.ndarray] = []
-    moving = np.abs(np.diff(steps)) > margin
-    # The last stretch that meets any: the wavelength it ends at is its, none after it moving.
-    last = int(np.flatnonzero(moving)[-1]) if moving.any() else -1
-    for i in range(steps.size - 1):
-        if not moving[i]:
-            continue
-        start_step, end_step = steps[i], steps[i + 1]
-        meets = (grid_steps >= min(start_step, end_step) - margin) & (
+
+    def within(start_step: float, end_step: float) -> np.ndarray:
+        return (grid_steps >= min(start_step, end_step) - margin) & (
             grid_steps <= max(start_step, end_step) + margin
         )
-        if i < last:
-            # The next moving stretch's, from its first point.
-            meets &= np.abs(grid_steps - end_step) > margin
+
+    moving: list[int] = np.flatnonzero(np.abs(np.diff(steps)) > margin).tolist()
+    for i, following in zip(moving, [*moving[1:], None], strict=True):
+        end_step = steps[i + 1]
+        meets = within(steps[i], end_step)
+        if following is not None:
+            # A wavelength at its end that the next moving stretch meets too: the next one's.
+            meets &= (np.abs(grid_steps - end_step) > margin) | ~within(
+                steps[following], steps[following + 1]
+            )
         stretch_steps = grid_steps[meets]
         fraction = (grid_wavelengths_m[meets] - wavelengths_m[i]) / (
             wavelengths_m[i + 1] - wavelengths_m[i]
@@ -303,14 +305,14 @@ def resample_runs(
     wavelengths hold fewer than `min_point_count` of its, of the largest finer fraction holding
     them (_fraction_holding); a run holding none of the grid's wavelengths dropped too, so that
     every point lies on the grid. Across a wider gap a single resampling would draw a chord, off
-    the ridge; each run keeps to its picks."""
+    the ridge; each run keeps to its picks, and none left keeps no point."""
     rows = np.asarray(rows)
     breaks = np.flatnonzero(np.diff(rows) > bridged) + 1
     runs = [run for run in np.split(np.arange(rows.size), breaks) if run.size >= 2]
     wavelengths_m = curve.wavelengths_m
-    if min_point_count is not None:
+    if min_point_count is not None and runs:
         step_fraction = _fraction_holding(
-            [wavelengths_m[run] for run in runs] or [wavelengths_m], step_fraction, min_point_count
+            [wavelengths_m[run] for run in runs], step_fraction, min_point_count
         )
     runs = [run for run in runs if _grid_count(wavelengths_m[run], step_fraction)]
     pieces = [
@@ -327,7 +329,12 @@ def resample_runs(
         for run in runs
     ]
     if not pieces:
-        return resample_wavelength(curve, step_fraction=step_fraction)
+        empty = np.empty(0)
+        return curve.replace(
+            frequencies_hz=empty,
+            velocities_m_per_s=empty,
+            velocity_stds_m_per_s=None if curve.velocity_stds_m_per_s is None else empty,
+        )
     frequencies_hz = np.concatenate([piece.frequencies_hz for piece in pieces])
     order = np.argsort(frequencies_hz, kind="stable")
     piece_velocity_stds_m_per_s = [piece.velocity_stds_m_per_s for piece in pieces]
@@ -424,13 +431,11 @@ def refined_peaks(
     return velocities_m_per_s[cells] + shift * step_m_per_s
 
 
-def replace_outliers(
-    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, fallback: np.ndarray | None = None
-) -> np.ndarray:
-    """Picked `velocities_m_per_s` at `frequencies_hz`, each point far from the median of its 5
-    neighbours (beyond 2.5 times the median distance, and 1 % of its velocity) replaced, by
-    `fallback` there when given (their median, for the tracker's picks), else by the others'
-    interpolation."""
+def replace_outliers(velocities_m_per_s: np.ndarray) -> np.ndarray:
+    """Picked `velocities_m_per_s` (in frequency order), each point far from the median of its 5
+    neighbours (beyond 2.5 times the median distance, and 1 % of its velocity) replaced by that
+    median: a stray column comes back to its ridge, and a step onto another ridge stays a step,
+    where the others' interpolation would draw a ramp across it."""
     velocities_m_per_s = velocities_m_per_s.copy()  # its outliers replaced in place
     # The ends padded with their own values: zeros would make them outliers.
     medians = median_filter(velocities_m_per_s, size=5, mode="nearest")
@@ -438,13 +443,7 @@ def replace_outliers(
     # On a monotonic stretch each point is its neighbours' median: with more than half the curve
     # such, the median distance is 0, and without a floor any point off it would be an outlier.
     outliers = residual > max(2.5 * float(np.median(residual)), 0.01)
-    if fallback is not None:
-        velocities_m_per_s[outliers] = fallback[outliers]
-    elif np.any(outliers) and np.count_nonzero(~outliers) >= 2:
-        valid = ~outliers
-        velocities_m_per_s[outliers] = np.interp(
-            frequencies_hz[outliers], frequencies_hz[valid], velocities_m_per_s[valid]
-        )
+    velocities_m_per_s[outliers] = medians[outliers]
     return velocities_m_per_s
 
 
@@ -501,7 +500,7 @@ def lasso_picks(
         rows, peaks = rows[above], peaks[above]
     if rows.size < 2:
         return rows, peaks
-    return rows, replace_outliers(image.frequencies_hz[rows], peaks)
+    return rows, replace_outliers(peaks)
 
 
 def lasso_curve(
@@ -513,10 +512,11 @@ def lasso_curve(
     step_fraction: float = WAVELENGTH_STEP_FRACTION,
     min_point_count: int | None = None,
 ) -> DispersionCurve | None:
-    """The picks at `rows` as `mode`'s curve (curve_from_picks: smoothed), resampled over wavelength run by
-    run, each point `step_fraction` longer than the one before, finer where the curve would keep
-    fewer than `min_point_count` (resample_runs), its points kept inside `lasso_vertices`; None
-    where it keeps fewer than `min_point_count` even at the finest step (2 without it).
+    """The picks at `rows` as `mode`'s curve (curve_from_picks: smoothed), resampled over
+    wavelength run by run, each point `step_fraction` longer than the one before, finer where the
+    curve would keep fewer than `min_point_count` (resample_runs), its points kept inside
+    `lasso_vertices`; None where it keeps fewer than `min_point_count` even at the finest step (2
+    without it).
 
     Between two picks the resampling may step out of a lasso drawn close to the ridge, and the
     smoothing move a pick at its edge: the curve keeps the points inside the lasso."""

@@ -26,6 +26,7 @@ from sigpipe.objects.inversion.inversion import (
     LayerPrior,
     Sampling,
     ShearVelocitySpread,
+    fewest_iteration_count,
 )
 
 HALF_SPACE = LayerPrior(min_thickness_m=None, max_thickness_m=None)
@@ -99,6 +100,16 @@ def test_the_ratio_is_chosen_above_the_square_root_of_two() -> None:
     with pytest.raises(ValidationError, match=r"greater than 1\.414"):
         FixedLayers(compressional_to_shear_ratio=1.4)
     assert FreeLayers(max_shear_velocity_drop_fraction=0.25).min_shear_velocity_ratio == 0.75
+
+
+@pytest.mark.parametrize("burn_in_count", [None, 1, 900])
+def test_the_fewest_iterations_are_those_sampling_takes(burn_in_count: int | None) -> None:
+    # A form bounds its iterations by it: the fewest Sampling takes, one fewer refused.
+    fewest = fewest_iteration_count(burn_in_count)
+
+    Sampling(iteration_count=fewest, burn_in_count=burn_in_count)
+    with pytest.raises(ValidationError, match=f"by at least {SAVE_EVERY}"):
+        Sampling(iteration_count=fewest - 1, burn_in_count=burn_in_count)
 
 
 def test_the_burn_in_is_a_quarter_unless_given() -> None:

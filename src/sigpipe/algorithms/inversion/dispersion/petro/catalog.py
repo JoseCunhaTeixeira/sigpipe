@@ -14,6 +14,7 @@ import numpy as np
 from pydantic import ValidationError
 from scipy.interpolate import interp1d
 
+from sigpipe.algorithms.inversion.dispersion.petro.keras_backend import DEFAULT_KERAS_BACKEND
 from sigpipe.objects.dispersion.dispersion import DispersionCurve
 from sigpipe.objects.explaining import explain_errors
 from sigpipe.objects.inversion.silex import (
@@ -114,8 +115,10 @@ def bundle_silex_models(silex_folder: Path, bundled_folder: Path) -> tuple[str, 
 
 def check_silex_installed() -> None:
     """ModuleNotFoundError, saying how to install it, where a module a Silex network imports
-    (SILEX_MODULES, of sigpipe's silex extra) is not installed: looked for, not imported."""
-    missing = next((name for name in SILEX_MODULES if find_spec(name) is None), None)
+    (SILEX_MODULES, of sigpipe's silex extra, and keras's backend) is not installed: looked for,
+    not imported."""
+    backend = os.environ.get("KERAS_BACKEND", DEFAULT_KERAS_BACKEND)
+    missing = next((name for name in (*SILEX_MODULES, backend) if find_spec(name) is None), None)
     if missing is not None:
         raise silex_missing(missing)
 

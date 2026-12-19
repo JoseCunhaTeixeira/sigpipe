@@ -104,7 +104,7 @@ def pick_box(
                 "frequencies, velocities, wavelengths or the modeled velocity margin."
             )
         picked_frequencies_hz = frequencies_hz[rows]
-        picked_velocities_m_per_s = replace_outliers(picked_frequencies_hz, peaks)
+        picked_velocities_m_per_s = replace_outliers(peaks)
         picked = curve_from_picks(image, picked_frequencies_hz, picked_velocities_m_per_s, box.mode)
         if not resample_over_wavelength:
             picked_curves.append(picked)
@@ -112,8 +112,8 @@ def pick_box(
         resampled = resample_runs(picked, rows, min_point_count=MIN_POINT_COUNT)
         if resampled.frequencies_hz.size < MIN_POINT_COUNT:
             raise ValueError(
-                f"{named}: the bounds keep only {resampled.frequencies_hz.size} points of the "
-                f"curve, too few (at least {MIN_POINT_COUNT}). Widen the frequencies, velocities, "
+                f"{named}: the bounds keep {resampled.frequencies_hz.size} of the curve's points, "
+                f"too few (at least {MIN_POINT_COUNT}). Widen the frequencies, velocities, "
                 "wavelengths or the modeled velocity margin."
             )
         picked_curves.append(resampled)

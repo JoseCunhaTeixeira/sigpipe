@@ -18,6 +18,7 @@ from sigpipe.applications.line.folder import (
     record_folder,
     window_folder,
 )
+from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.applications.line.runner import window_key
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
@@ -52,6 +53,28 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     assert not any(window.cached for window in changed.windows)
     assert not any(window.cached for window in outside.windows)
     assert _images(find_run(outside.run_id, processing_folder)) == made
+
+
+def test_a_run_whose_cache_fails_after_its_windows_keeps_them(
+    records_folder: Path,
+    processing_folder: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing(_cache: Cache) -> None:
+        raise PermissionError("An entry it may not read")
+
+    monkeypatch.setattr(Cache, "trim", failing)
+
+    # Every window finished, then the cache's trim failed: the run kept, failed, with them.
+    with using(Cache(folder=tmp_path / "cache", max_bytes=1 << 30)), pytest.raises(PermissionError):
+        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+
+    (folder,) = (processing_folder / "shots").iterdir()
+    manifest = RunManifest.load(folder / MANIFEST_FILE)
+    assert manifest.ended == "failed"
+    assert manifest.error == "PermissionError: An entry it may not read"
+    assert len(manifest.windows) == manifest.position_count
 
 
 def test_a_run_taken_from_the_cache_counts_its_windows_one_by_one_from_none(

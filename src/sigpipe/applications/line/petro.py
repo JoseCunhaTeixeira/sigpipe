@@ -263,6 +263,7 @@ def invert_line_petro(
                         error_type=type(error).__name__,
                         message=str(error),
                         traceback="".join(traceback.format_exception(error)),
+                        refused=isinstance(error, ValueError),
                     )
                 outcomes[unit] = outcome
                 if on_window is not None:

@@ -8,7 +8,7 @@ line's products: products.py), made of the curves its windows hold now, and its 
 run's root.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import ClassVar
 
@@ -66,8 +66,14 @@ def load_mode_0(folder: Path) -> DispersionCurve:
     """The curve of mode 0 picked in window folder `folder`; ValueError when none is."""
     curve = next((one for one in load_curves(folder) if one.mode == 0), None)
     if curve is None:
-        raise ValueError(f"No curve of mode 0 picked in {folder.name}")
+        raise not_picked((0,))
     return curve
+
+
+def not_picked(modes: Collection[int]) -> ValueError:
+    """The error where a window holds no curve of `modes`, said one way wherever it is."""
+    names = " or ".join(f"mode {mode}" for mode in sorted(modes))
+    return ValueError(f"No curve of {names} picked.")
 
 
 def save_curves(folder: Path, image: DispersionImage, curves: Sequence[DispersionCurve]) -> None:
@@ -139,7 +145,7 @@ def remove_pick(folder: Path, image: DispersionImage, mode: int) -> tuple[Disper
     saved = load_curves(folder)
     left = tuple(one for one in saved if one.mode != mode)
     if len(left) == len(saved):
-        raise ValueError(f"No curve of {mode_name(image.wave_type, mode)} in {folder.name}")
+        raise not_picked((mode,))
     save_curves(folder, image, left)
     return left
 

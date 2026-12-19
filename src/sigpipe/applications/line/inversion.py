@@ -77,7 +77,7 @@ from sigpipe.applications.line.folder import (
     xmid_of,
 )
 from sigpipe.applications.line.manifest import InversionOutcome, window_length
-from sigpipe.applications.line.picking import load_curves, load_mode_0
+from sigpipe.applications.line.picking import load_curves, load_mode_0, not_picked
 from sigpipe.figures.dispersion import (
     plot_comparison_grids,
     plot_comparison_grids_by_wavelength,
@@ -340,8 +340,7 @@ def load_chains(folder: Path) -> Chains | None:
 def _curves(folder: Path, modes: Collection[int]) -> DispersionCurves:
     chosen = _picked(folder, modes)
     if not chosen:
-        names = " or ".join(f"mode {mode}" for mode in sorted(modes))
-        raise ValueError(f"No curve of {names} picked.")
+        raise not_picked(modes)
     return DispersionCurves(curves=chosen)
 
 
@@ -469,6 +468,7 @@ def _failed(unit: str, error: Exception) -> InversionOutcome:
         error_type=type(error).__name__,
         message=str(error),
         traceback="".join(traceback.format_exception(error)),
+        refused=isinstance(error, ValueError),
     )
 
 
