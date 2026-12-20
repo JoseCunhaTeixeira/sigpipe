@@ -619,9 +619,10 @@ def simulate(
     """The seismograms of `runs` (stations, samples; float32): the vertical displacement at their
     stations, downward positive (SPECFEM2D's Uz negated: the module says why), by SPECFEM2D's
     programs found (find_programs; ProgramsMissing where none are), each read from the cache where
-    they have kept it (the module says when; a run with frames, with its frames), or run (`workers`
-    at once, a core each) and kept; `on_progress(done, total)` first (the runs read counted done)
-    and as each is kept. Once they are, the frames of each run with frames (prepared with Frames)
+    they have kept it (the module says when; a run with frames, with its frames), or run on the
+    `workers` cores (shared_cores: a core each, as many at once, the last round's split over them
+    with Open MPI) and kept; `on_progress(done, total)` first (the runs read counted done) and as
+    each is kept. Once they are, the frames of each run with frames (prepared with Frames)
     read back and handed to `on_frames(index, points_m, frames)`, in the order of `runs` (`index`
     in them): SPECFEM2D's points (n, 2: r or x, and z in m; float64) and their motion at each of
     its frame_steps (frames, n, 2: along r or x, and along z, up; float32). A CUDA build runs on
@@ -660,12 +661,7 @@ def _simulated(
     frames are kept (the call's own)."""
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
-    missing_runs = [
-        run
-        for key, run in unique_runs.items()
-        if not kept_paths[key].exists()
-        or (run.frame_steps and not _frames_path(kept_paths[key]).exists())
-    ]
+    missing_runs = _missing(unique_runs, kept_paths)
     read_count, run_count = len(unique_runs) - len(missing_runs), len(unique_runs)
 
     def told(done: int, _: int) -> None:  # the runs read counted done
@@ -681,13 +677,22 @@ def _simulated(
                 '"stacey" or "none").',
                 stacklevel=2,
             )
-        threaded(
-            lambda run: _keep(run, programs, kept_paths[run.key], stop, 1),
-            missing_runs,
-            workers,
-            told,
-            stop,
+        pooled_count, last_processes = shared_cores(
+            len(missing_runs), workers, _split(missing_runs, programs)
         )
+
+        def keep(run_processes: tuple[Run, int]) -> None:
+            run, processes = run_processes
+            _keep(run, programs, kept_paths[run.key], stop, processes)
+
+        def told_last(done: int, _: int) -> None:  # the last round's, after the rounds before
+            if done:
+                told(pooled_count + done, 0)
+
+        pooled = [(run, 1) for run in missing_runs[:pooled_count]]
+        threaded(keep, pooled, workers, told, stop)
+        last = list(zip(missing_runs[pooled_count:], last_processes, strict=True))
+        threaded(keep, last, len(last), told_last, stop)
     else:
         told(0, 0)  # every run read
     seismograms = [-np.load(kept_paths[run.key]) for run in runs]
@@ -697,6 +702,38 @@ def _simulated(
                 check(stop)
                 on_frames(index, *_kept_frames(kept_paths[run.key]))
     return seismograms, {_frames_path(path) for path in kept_paths.values()}
+
+
+def shared_cores(run_count: int, cores: int, split: bool) -> tuple[int, tuple[int, ...]]:
+    """How `run_count` runs share `cores`: the runs made a core each, `cores` at once, in rounds,
+    then the processes of each run of the last round, made together once those are, where `split`
+    (a build with Open MPI, on the CPU): the runs past the last full round split over the cores,
+    as evenly as whole cores allow (13 runs on 11 cores: 11 a core each, then 6 and 5; 6 on 11:
+    five of 2, one of 1); none where the rounds are full, or without `split`."""
+    if not split or cores <= 1:
+        return run_count, ()
+    last_count = run_count % cores
+    if last_count == 0:
+        return run_count, ()
+    share, more = divmod(cores, last_count)
+    return run_count - last_count, tuple(share + (index < more) for index in range(last_count))
+
+
+def _missing(unique_runs: dict[str, Run], kept_paths: dict[str, Path]) -> list[Run]:
+    """The runs of `unique_runs` (by their key) not kept at `kept_paths`, or kept without their
+    frames: to make."""
+    return [
+        run
+        for key, run in unique_runs.items()
+        if not kept_paths[key].exists()
+        or (run.frame_steps and not _frames_path(kept_paths[key]).exists())
+    ]
+
+
+def _split(runs: Sequence[Run], programs: Programs) -> bool:
+    """Whether `programs` split `runs` over the cores: a build with Open MPI, none of the runs on
+    its GPU."""
+    return programs.mpi and not any(_on_gpu(run, programs) for run in runs)
 
 
 def _on_gpu(run: Run, programs: Programs) -> bool:

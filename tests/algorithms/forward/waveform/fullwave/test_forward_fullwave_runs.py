@@ -713,8 +713,12 @@ def test_a_record_is_the_ground_moving_down_its_run_kept_as_specfem2d_wrote_it(
 
 
 @pytest.mark.usefixtures("cache_folder")
-def test_each_run_kept_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _specfem2d(tmp_path / "bin", monkeypatch)
+@pytest.mark.parametrize("mpi", [False, True], ids=["serial", "mpi"])
+def test_each_run_kept_is_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mpi: bool
+) -> None:
+    # With Open MPI, the third run is made on both cores once the first two are.
+    _specfem2d(tmp_path / "bin", monkeypatch, TESTED | {"mpi": mpi})
 
     def execute(
         folder: Path,
@@ -1092,6 +1096,92 @@ def test_mpi_runs_are_allowed_as_root(tmp_path: Path, monkeypatch: pytest.Monkey
     runs.simulate([run])
 
     assert allowed.read_text() == "OMPI_ALLOW_RUN_AS_ROOT=1\nOMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n"
+
+
+@pytest.mark.parametrize(
+    ("run_count", "cores", "split", "shared"),
+    [
+        (13, 11, True, (11, (6, 5))),
+        (6, 11, True, (0, (2, 2, 2, 2, 2, 1))),
+        (1, 11, True, (0, (11,))),
+        (22, 11, True, (22, ())),
+        (97, 11, True, (88, (2, 2, 1, 1, 1, 1, 1, 1, 1))),
+        (13, 11, False, (13, ())),
+        (3, 1, True, (3, ())),
+        (0, 4, True, (0, ())),
+    ],
+)
+def test_runs_take_a_core_each_in_rounds_the_last_round_split_over_the_cores(
+    run_count: int, cores: int, split: bool, shared: tuple[int, tuple[int, ...]]
+) -> None:
+    assert runs.shared_cores(run_count, cores, split) == shared
+
+
+def _solving(folder: Path, given: list[runs.Run], log: Path) -> None:
+    """A solver in `folder` standing for SPECFEM2D's on every run of `given` (their seismograms
+    alike: _solver's), its fifth step said."""
+    executable(folder / "xspecfem2D", f"{STEP_LINE}\n" + _solver(given[0], log))
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_fewer_runs_than_cores_split_over_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    given = [_run(), _run(quality_factor=20.0)]
+    _solving(folder, given, tmp_path / "ran.log")
+
+    records = runs.simulate(given, workers=5)
+
+    assert sorted(_launches(launched)) == [2, 3]
+    assert len(records) == 2
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_the_last_round_waits_for_the_rounds_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    given = [_run(quality_factor=quality_factor) for quality_factor in (20.0, 30.0, 40.0)]
+    _solving(folder, given, tmp_path / "ran.log")
+
+    runs.simulate(given, workers=2)
+
+    assert _launches(launched) == [1, 1, 2]
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_build_without_mpi_runs_a_core_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path, TESTED)  # mpirun there, the build without MPI
+    given = [_run(), _run(quality_factor=20.0)]
+    _solving(folder, given, tmp_path / "ran.log")
+
+    records = runs.simulate(given, workers=5)
+
+    assert not launched.exists()
+    assert len(records) == 2
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_cuda_build_running_on_its_gpu_does_not_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path, TESTED | {"cuda": True, "mpi": True})
+    run = _run(_section(), settings=PLANE_STRAIN.replace(absorbing_boundary="stacey"))
+    _solving(folder, [run], tmp_path / "ran.log")
+
+    runs.simulate([run], workers=4)
+
+    assert _launches(launched) == [1]
+    assert (tmp_path / "ran.log").read_text() == "GPU_MODE = .true.\n"
 
 
 # A solver standing for SPECFEM2D's: each station's record decays as exp(-i/50), plus, where
