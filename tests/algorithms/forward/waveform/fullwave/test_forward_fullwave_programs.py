@@ -27,7 +27,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     programs_in_folder,
     untested_warning,
 )
-from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, Programs
+from sigpipe.objects.forward.modeling import CUDA_IMAGE, IMAGE, MPIRUN, Programs
 from sigpipe.specfem2d import main
 
 # Another release than the tested one, as the install command's record says it, and as it is
@@ -226,6 +226,33 @@ def test_an_image_runs_each_program_in_a_container_on_the_run_folder() -> None:
     assert on_gpu[-4:] == ["--gpus", "all", CUDA_IMAGE, "xspecfem2D"]
     folder = image.replace(source="path", folder=Path("/opt/bin"))
     assert folder.command("xmeshfem2D", Path("/runs/one")) == ["/opt/bin/xmeshfem2D"]
+
+
+def test_an_mpi_build_runs_each_program_under_mpirun() -> None:
+    built = Programs(
+        source="path",
+        folder=Path("/opt/bin"),
+        version=None,
+        commit=None,
+        cuda=False,
+        mpi=True,
+        build_name="a build",
+    )
+    run_folder = Path("/runs/one")
+
+    assert built.command("xspecfem2D", run_folder, 4) == [
+        *MPIRUN, "-np", "4", "/opt/bin/xspecfem2D",
+    ]  # fmt: skip
+    assert built.command("xmeshfem2D", run_folder) == [*MPIRUN, "-np", "1", "/opt/bin/xmeshfem2D"]
+    assert MPIRUN == ("mpirun", "--bind-to", "none", "--oversubscribe")
+    image = built.replace(source="image", folder=None).command("xspecfem2D", run_folder, 4)
+    assert image[image.index("--volume") - 6 : image.index("--volume")] == [
+        "--env", "OMPI_ALLOW_RUN_AS_ROOT=1", "--env", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1",
+        "--shm-size", "1g",
+    ]  # fmt: skip
+    assert image[image.index(IMAGE) :] == [IMAGE, *MPIRUN, "-np", "4", "xspecfem2D"]
+    with pytest.raises(ValueError, match="without MPI"):
+        built.replace(mpi=False).command("xspecfem2D", run_folder, 2)
 
 
 def test_build_script_says_how_to_get_a_compiler(tmp_path: Path) -> None:

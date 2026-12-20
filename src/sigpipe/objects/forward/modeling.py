@@ -132,6 +132,13 @@ IMAGE = "sigpipe-specfem2d:8.1.0"
 
 
 CUDA_IMAGE = f"{IMAGE}-cuda"
+# How Open MPI's mpirun launches a run's processes: unbound (bound, every run on a machine would
+# share its first cores) and as many as asked, past the machine's cores too.
+MPIRUN = ("mpirun", "--bind-to", "none", "--oversubscribe")
+# What Open MPI is told to run as root (a container's, a notebook's): it refuses root otherwise.
+MPI_ROOT_ENVIRONMENT = {"OMPI_ALLOW_RUN_AS_ROOT": "1", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"}
+# The shared memory an image's container gives Open MPI's processes (Docker's 64 MB by default).
+MPI_SHARED_MEMORY = "1g"
 
 
 type ProgramsSource = Literal["variable", "installed", "path", "image"]
@@ -162,16 +169,30 @@ class Programs(Model):
             return None
         return CUDA_IMAGE if self.cuda else IMAGE
 
-    def command(self, program: str, run_folder: Path) -> list[str]:
+    def command(self, program: str, run_folder: Path, processes: int = 1) -> list[str]:
         """The command running `program` (one of PROGRAMS) on the run in `run_folder`, from
-        there: the folder's program; or the image's, in a container that holds `run_folder` at
-        /run, runs as the person running it (the files it writes theirs) on one thread, with the
-        GPUs for a CUDA image, and passes a stop's SIGTERM on to the program."""
+        there, on `processes` (Open MPI's, more than one only for a build with it: ValueError
+        otherwise): the folder's program, under MPIRUN for a build with Open MPI; or the image's,
+        so, in a container that holds `run_folder` at /run, runs as the person running it (the
+        files it writes theirs) on one thread, with the GPUs for a CUDA image, Open MPI allowed
+        as root with MPI_SHARED_MEMORY, and passes a stop's SIGTERM on to the program."""
+        if processes > 1 and not self.mpi:
+            raise ValueError(
+                f"SPECFEM2D {self.build_name} is built without MPI: a run takes one process, not "
+                f"{processes}."
+            )
+        launched = [*MPIRUN, "-np", str(processes)] if self.mpi else []
         if self.folder is not None:
-            return [str(self.folder / program)]
+            return [*launched, str(self.folder / program)]
         user = [] if sys.platform == "win32" else ["--user", f"{os.getuid()}:{os.getgid()}"]
         gpus = ["--gpus", "all"] if self.cuda else []
+        mpi: list[str] = []
+        if self.mpi:
+            for name, value in MPI_ROOT_ENVIRONMENT.items():
+                mpi += ["--env", f"{name}={value}"]
+            mpi += ["--shm-size", MPI_SHARED_MEMORY]
         return [
-            "docker", "run", "--rm", "--init", *user, "--env", "OMP_NUM_THREADS=1",
-            "--volume", f"{run_folder}:/run", "--workdir", "/run", *gpus, str(self.image), program,
+            "docker", "run", "--rm", "--init", *user, "--env", "OMP_NUM_THREADS=1", *mpi,
+            "--volume", f"{run_folder}:/run", "--workdir", "/run", *gpus, str(self.image),
+            *launched, program,
         ]  # fmt: skip

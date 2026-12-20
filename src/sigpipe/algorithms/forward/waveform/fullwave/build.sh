@@ -106,7 +106,7 @@ cd "$work/specfem2d"
 
 if [ "$mpi" = false ]; then
   step "Open MPI not found: a run takes one core. To share cores, install Open MPI" \
-    "(docs/specfem2d.md says how), then run the install again."
+    "(sigpipe's README says how), then run the install again."
 fi
 if [ -n "$cuda" ]; then
   step "configuring it with gfortran, CUDA ($cuda)$with_mpi"

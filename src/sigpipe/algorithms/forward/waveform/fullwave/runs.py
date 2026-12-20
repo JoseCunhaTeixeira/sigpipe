@@ -57,7 +57,16 @@ runs them again; two builds of one release share them, so that comparing two suc
 cache each (SIGPIPE_SPECFEM2D_CACHE). A kept run is read through a build found, so where none is
 found none is read. A CUDA build runs on its GPU only the plane-strain runs with Stacey's
 condition (Run.gpu_capable; GPU_MODE written in the run's folder, not in its files), the only runs
-SPECFEM2D runs there: the others go on the CPU, warned."""
+SPECFEM2D runs there: the others go on the CPU, warned.
+
+A build with Open MPI (Programs.mpi) runs each program under its mpirun (MPIRUN), and a run on
+the processes it is given: its mesher, on one, cuts its mesh into as many pieces (SCOTCH's,
+PARTITIONING_TYPE 3; NPROC written in the run's folder, not in its files: its key is the same on
+any count), its ground's files are cut by them (_split_ground), and its solver runs on them all,
+its records and dumps gathered on the first (its records one process's to float32's last digits,
+its dumps' points in another order). A run on several that stops at its start (SPECFEM2D's C-PML
+with attenuation can, reading a value it has not set: its solver then at no time step) is run
+again, then on one process, warned."""
 
 import hashlib
 import math
@@ -75,12 +84,15 @@ from pydantic import Field
 from scipy.signal import fftconvolve
 
 from sigpipe.algorithms.forward.waveform.fullwave.programs import (
+    INSTALL_COMMAND,
     PROGRAMS,
     SPECFEM2D_VERSION,
     find_programs,
 )
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import (
+    MPI_ROOT_ENVIRONMENT,
+    MPIRUN,
     TIME_DERIVATIVE_ORDERS,
     ParFileEntry,
     Programs,
@@ -129,6 +141,13 @@ _LOG_LINE_COUNT = 20
 _TERMINATION_TIMEOUT_S = 5.0
 # The seismograms' file: the vertical displacement (seismotype 1).
 _SEISMOGRAMS_FILE = "OUTPUT_FILES/Uz_file_single_d.bin"
+# SPECFEM2D's mesher and solver.
+_MESHER, _SOLVER = PROGRAMS
+# The pieces the mesher cuts a run's mesh into (a VTK file: each element's piece, in the mesh's
+# order, after CELL_DATA and its count, then its table, LOOKUP_TABLE and its name).
+_PARTITION_FILE = "OUTPUT_FILES/mesh_partition_number.vtk"
+# What the solver's log says of each time step it reports, then its number.
+_STEP_LINE = "Time step number"
 # The most the runs kept keep of frames, together (bytes).
 MAX_KEPT_FRAMES_BYTES = 2 * 1_024**3
 # The lock each call holds on the runs kept, beside them in the cache.
@@ -663,7 +682,7 @@ def _simulated(
                 stacklevel=2,
             )
         threaded(
-            lambda run: _keep(run, programs, kept_paths[run.key], stop),
+            lambda run: _keep(run, programs, kept_paths[run.key], stop, 1),
             missing_runs,
             workers,
             told,
@@ -697,12 +716,19 @@ def _frames_path(kept_path: Path) -> Path:
     return kept_path.with_name(f"{kept_path.stem}{_FRAMES_SUFFIX}")
 
 
-def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event | None) -> None:
-    """Run `run` with `programs` (_in_scratch) and keep its seismograms at `kept_path`, and its
-    frames (its dumps, as SPECFEM2D wrote them) beside them where it has frames: each written whole
-    or not at all, the seismograms last (a run is kept once they are)."""
+def _keep(
+    run: Run,
+    programs: Programs,
+    kept_path: Path,
+    stop: threading.Event | None,
+    processes: int,
+) -> None:
+    """Run `run` with `programs` on `processes` (_in_scratch) and keep its seismograms at
+    `kept_path`, and its frames (its dumps, as SPECFEM2D wrote them) beside them where it has
+    frames: each written whole or not at all, the seismograms last (a run is kept once they are)."""
 
-    def kept(folder: Path, seismograms: np.ndarray) -> None:
+    def kept(folder: Path) -> None:
+        seismograms = _seismograms(folder, run)
         kept_path.parent.mkdir(parents=True, exist_ok=True)
         if run.frame_steps:
             points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
@@ -717,7 +743,7 @@ def _keep(run: Run, programs: Programs, kept_path: Path, stop: threading.Event |
         with replacing(kept_path) as partial, partial.open("wb") as out:
             np.save(out, np.asarray(seismograms, dtype=np.float32))
 
-    _in_scratch(run, programs, stop, kept)
+    _in_scratch(run, programs, stop, kept, processes)
 
 
 def _kept_frames(kept_path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -755,11 +781,55 @@ def _in_scratch[R](
     run: Run,
     programs: Programs,
     stop: threading.Event | None,
-    read: Callable[[Path, np.ndarray], R],
+    read: Callable[[Path], R],
+    processes: int,
 ) -> R:
-    """What `read` reads of `run` (its folder, its seismograms) once `programs` have run it in a
-    scratch folder of its own, the folder then removed; a folder SPECFEM2D failed in is left for
-    its logs, one a stop ended it in removed."""
+    """What `read` reads of `run` in the scratch folder `programs` ran it in on `processes`
+    (_executed), the folder then removed; one whose run `read` refuses left for its logs."""
+    folder = _executed(run, programs, stop, processes)
+    try:
+        result = read(folder)
+    except BaseException:
+        _left(folder)
+        raise
+    shutil.rmtree(folder)
+    return result
+
+
+def _executed(run: Run, programs: Programs, stop: threading.Event | None, processes: int) -> Path:
+    """The scratch folder of its own `programs` ran `run` in, on `processes` (_execute); a run on
+    several that stopped at its start (its solver at no time step: _stepped) run again in another,
+    then on one process, warned. A folder a stop ended the programs in removed, one they failed in
+    left for its logs (_left)."""
+    attempts = [processes, processes, 1] if processes > 1 else [1]
+    while True:
+        folder = _scratch(run)
+        try:
+            _execute(folder, run, programs, stop, attempts.pop(0))
+        except Stopped:
+            shutil.rmtree(folder)
+            raise
+        except RuntimeError:
+            if not attempts or _stepped(folder):
+                _left(folder)
+                raise
+            shutil.rmtree(folder)
+            if attempts == [1]:
+                warnings.warn(
+                    f"SPECFEM2D stopped at its start twice on {processes} processes (as its C-PML "
+                    "with attenuation can, reading a value it has not set): this run is made on "
+                    "one process.",
+                    stacklevel=2,
+                )
+            continue
+        except BaseException:
+            _left(folder)
+            raise
+        return folder
+
+
+def _scratch(run: Run) -> Path:
+    """A scratch folder of its own under the cache, holding `run`'s files."""
     scratch_folder = cache_folder() / "scratch"
     scratch_folder.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"{run.key[:16]}.", dir=scratch_folder))
@@ -767,44 +837,69 @@ def _in_scratch[R](
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    try:
-        result = read(folder, _execute(folder, run, programs, stop))
-    except Stopped:
+    return folder
+
+
+def _left(folder: Path) -> None:
+    """A scratch folder a run failed in left for its logs: removed where it holds none."""
+    if not any(folder.glob("*.log")):
         shutil.rmtree(folder)
-        raise
-    except BaseException:
-        if not any(folder.glob("*.log")):
-            shutil.rmtree(folder)
-        raise
-    shutil.rmtree(folder)
-    return result
+
+
+def _stepped(folder: Path) -> bool:
+    """Whether SPECFEM2D's solver went past its start in `folder`: its log says a time step."""
+    log_path = folder / f"{_SOLVER}.log"
+    return log_path.is_file() and _STEP_LINE in log_path.read_text(errors="replace")
 
 
 def _execute(
-    folder: Path, run: Run, programs: Programs, stop: threading.Event | None
-) -> np.ndarray:
+    folder: Path,
+    run: Run,
+    programs: Programs,
+    stop: threading.Event | None,
+    processes: int,
+) -> None:
     """SPECFEM2D's mesher then solver (`programs`, in their folder or their image) in `folder`,
-    which holds `run`'s files, on the GPU where the programs are a CUDA build's and the run can go
-    there (GPU_MODE written in the folder's Par_file): its seismograms. RuntimeError where a
-    program fails (the serial build stops with status 0 on an error, which it writes to
-    OUTPUT_FILES/error_message*.txt), or where its record grows at its end (_growth: unstable);
-    ended once `stop` is set (_ended: Stopped)."""
+    which holds `run`'s files: the solver on `processes` (NPROC written in the folder's Par_file
+    and the ground's files cut into the mesher's pieces where several: _split_ground), the mesher
+    on one; on the GPU where the programs are a CUDA build's and the run can go there (GPU_MODE
+    written there too). RuntimeError where a program fails (the serial build stops with status 0
+    on an error, which it writes to OUTPUT_FILES/error_message*.txt) or a build with Open MPI
+    finds no mpirun; ended once `stop` is set (_ended: Stopped)."""
     (folder / "OUTPUT_FILES").mkdir(exist_ok=True)
+    launched: list[tuple[str, str | int | float | bool]] = []
     if _on_gpu(run, programs):
+        launched.append(("GPU_MODE", True))
+    if processes > 1:
+        launched.append(("NPROC", processes))
+    if launched:
         par_file = folder / "DATA" / "Par_file"
-        par_file.write_text(_written(par_file.read_text(), [("GPU_MODE", True)]))
+        par_file.write_text(_written(par_file.read_text(), launched))
     environment = {**os.environ, "OMP_NUM_THREADS": "1"}
-    for program in PROGRAMS:
-        log_path = folder / f"{program}.log"
+    if programs.mpi:
+        environment |= MPI_ROOT_ENVIRONMENT
+    for program, program_processes in ((_MESHER, 1), (_SOLVER, processes)):
         check(stop)
+        if program_processes > 1:
+            _split_ground(folder, program_processes)
+        log_path = folder / f"{program}.log"
         with log_path.open("wb") as out:
-            process = subprocess.Popen(
-                programs.command(program, folder),
-                cwd=folder,
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                env=environment,
-            )
+            try:
+                process = subprocess.Popen(
+                    programs.command(program, folder, program_processes),
+                    cwd=folder,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    env=environment,
+                )
+            except FileNotFoundError:
+                if programs.mpi and programs.folder is not None and not shutil.which(MPIRUN[0]):
+                    raise RuntimeError(
+                        "SPECFEM2D was built with Open MPI, whose mpirun is not on the PATH: "
+                        "install Open MPI again, or build SPECFEM2D again without it "
+                        f"(`{INSTALL_COMMAND}`)."
+                    ) from None
+                raise
             status = _ended(process, stop)
         if status != 0 or any((folder / "OUTPUT_FILES").glob("error_message*.txt")):
             last_lines = log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:]
@@ -812,6 +907,47 @@ def _execute(
                 f"SPECFEM2D's {program} failed (status {status}) in {folder}. Last lines of its "
                 "log:\n" + "\n".join(last_lines)
             )
+
+
+def _split_ground(folder: Path, processes: int) -> None:
+    """`folder`'s ground files (DATA/proc000000_*.bin, the whole mesh's) cut into each of
+    `processes`' (DATA/proc{piece:06d}_*.bin, a record each): each piece's elements in the
+    mesh's order, as the mesher numbers them there, by the pieces it wrote (_PARTITION_FILE).
+    RuntimeError where it wrote none, or pieces that are not the ground's elements on each of
+    `processes`."""
+    partition_path = folder / _PARTITION_FILE
+    if not partition_path.is_file():
+        raise RuntimeError(
+            f"SPECFEM2D's {_MESHER} wrote no {_PARTITION_FILE} in {folder}: its pieces are unknown."
+        )
+    words = partition_path.read_text(errors="replace").split()
+    try:
+        cell_data = words.index("CELL_DATA")
+        element_count = int(words[cell_data + 1])
+        first = words.index("LOOKUP_TABLE", cell_data) + 2  # after the table's name
+        pieces = np.array(words[first : first + element_count], dtype=np.int64)
+    except ValueError:
+        pieces, element_count = np.empty(0, dtype=np.int64), -1
+    if pieces.size != element_count or set(pieces.tolist()) != set(range(processes)):
+        raise RuntimeError(
+            f"SPECFEM2D's {_MESHER} cut the mesh into pieces other than {processes} in "
+            f"{partition_path}."
+        )
+    for path in sorted((folder / "DATA").glob("proc000000_*.bin")):
+        values = np.frombuffer(path.read_bytes()[4:-4], dtype="<f4")
+        if values.size % element_count:
+            raise RuntimeError(
+                f"{path} holds no value for each of the mesh's {element_count} elements."
+            )
+        values = values.reshape(element_count, -1)
+        for piece in range(processes):
+            name = path.name.replace("proc000000", f"proc{piece:06d}", 1)
+            path.with_name(name).write_bytes(_record(values[pieces == piece]))
+
+
+def _seismograms(folder: Path, run: Run) -> np.ndarray:
+    """`run`'s seismograms as SPECFEM2D wrote them in `folder` (stations, samples). RuntimeError
+    where they are not all there, or where they grow at their end (_growth: unstable)."""
     seismograms_path = folder / _SEISMOGRAMS_FILE
     record = (
         np.fromfile(seismograms_path, dtype=np.float32)

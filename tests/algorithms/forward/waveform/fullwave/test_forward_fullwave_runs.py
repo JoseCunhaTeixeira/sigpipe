@@ -662,6 +662,14 @@ def test_the_time_function_is_the_wavelets_causal_half_integral(wavelet: Wavelet
     assert np.abs(back - shape)[band].max() <= 1e-4 * np.abs(shape).max()
 
 
+def _seismograms_written(folder: Path, run: runs.Run, value: float) -> None:
+    """`run`'s seismograms written in its `folder` as SPECFEM2D writes them, every sample
+    `value`."""
+    path = folder / runs._SEISMOGRAMS_FILE  # pyright: ignore[reportPrivateUsage]
+    path.parent.mkdir(exist_ok=True)
+    np.full(run.station_count * run.sample_count, value, dtype="<f4").tofile(path)
+
+
 def test_a_cached_run_is_not_run_again(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -669,11 +677,15 @@ def test_a_cached_run_is_not_run_again(
     calls: list[str] = []
 
     def execute(
-        folder: Path, run: runs.Run, _found: programs.Programs, _stop: threading.Event | None
-    ) -> np.ndarray:
+        folder: Path,
+        run: runs.Run,
+        _found: programs.Programs,
+        _stop: threading.Event | None,
+        _processes: int,
+    ) -> None:
         calls.append(run.key)
         assert (folder / "DATA" / "Par_file").read_bytes() == run.files["DATA/Par_file"]
-        return np.full((run.station_count, run.sample_count), len(calls), dtype=np.float32)
+        _seismograms_written(folder, run, len(calls))
 
     monkeypatch.setattr(runs, "_execute", execute)
     run = _run()
@@ -705,9 +717,13 @@ def test_each_run_kept_is_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     _specfem2d(tmp_path / "bin", monkeypatch)
 
     def execute(
-        _folder: Path, run: runs.Run, _found: programs.Programs, _stop: threading.Event | None
-    ) -> np.ndarray:
-        return np.zeros((run.station_count, run.sample_count), dtype=np.float32)
+        folder: Path,
+        run: runs.Run,
+        _found: programs.Programs,
+        _stop: threading.Event | None,
+        _processes: int,
+    ) -> None:
+        _seismograms_written(folder, run, 0)
 
     monkeypatch.setattr(runs, "_execute", execute)
     given, seen = [_run(quality_factor=quality_factor) for quality_factor in (20.0, 30.0, 40.0)], []
@@ -885,6 +901,197 @@ def test_a_failed_run_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     executable(_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", failing)
     with pytest.raises(RuntimeError, match="the source lies outside the mesh"):
         runs.simulate([_run()])
+
+
+def _mpi(
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    record: Mapping[str, object] = TESTED | {"mpi": True},
+) -> Path:
+    """A build of SPECFEM2D with Open MPI in `folder` (_specfem2d's, its `record` saying MPI), and
+    a stand-in for Open MPI's mpirun first on the PATH, which logs its arguments into the file it
+    gives, then runs its last one, the program, in its place."""
+    _specfem2d(folder, monkeypatch, record)
+    tools = tmp_path / "mpi"
+    log = tools / "mpirun.log"
+    executable(tools / "mpirun", f'echo "$@" >> "{log}"\nfor last; do :; done\nexec "$last"')
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    return log
+
+
+def _launches(log: Path, program: str = "xspecfem2D") -> list[int]:
+    """The processes `program` was launched on, in order, as the stand-in mpirun logged them;
+    each launch with mpirun's options first."""
+    launches = []
+    for row in log.read_text().splitlines():
+        words = row.split()
+        assert words[:3] == ["--bind-to", "none", "--oversubscribe"], row
+        if Path(words[-1]).name == program:
+            launches.append(int(words[words.index("-np") + 1]))
+    return launches
+
+
+# A mesher standing for SPECFEM2D's: it logs its Par_file's NPROC into LOG, then cuts the mesh
+# into as many pieces, its elements in turn on each, writing them as SPECFEM2D does (its
+# mesh_partition_number.vtk, its points and cells left out).
+_SPLITTING_MESHER = """#!/usr/bin/env python3
+import re
+processes = int(re.search(r"^NPROC = (\\d+)", open("DATA/Par_file").read(), re.M).group(1))
+element_count = int(open("DATA/mesh_file").readline())
+pieces = "\\n".join(str(index % processes) for index in range(element_count))
+open("OUTPUT_FILES/mesh_partition_number.vtk", "w").write(
+    "# vtk DataFile Version 3.1\\nmaterial model VTK file\\nASCII\\nDATASET UNSTRUCTURED_GRID\\n"
+    f"CELL_DATA {element_count:12d}\\nSCALARS elem_flag integer\\nLOOKUP_TABLE default\\n"
+    f"{pieces}\\n"
+)
+open(LOG, "a").write(f"NPROC = {processes}\\n")
+"""
+
+
+def _splitting_mesher(folder: Path, log: Path) -> None:
+    """The mesher in `folder` (an executable already) cutting the mesh into the pieces asked
+    (_SPLITTING_MESHER)."""
+    (folder / "xmeshfem2D").write_text(_SPLITTING_MESHER.replace("LOG", repr(str(log))))
+
+
+def _split_kept(run: runs.Run, kept_path: Path, stop: threading.Event | None) -> None:
+    """`run` made on two processes by the build found and kept at `kept_path`."""
+    runs._keep(run, programs.find_programs(), kept_path, stop, 2)  # pyright: ignore[reportPrivateUsage]
+
+
+# How SPECFEM2D's solver says its fifth step.
+STEP_LINE = "echo ' Time step number       5   t =    0.0005 s out of     500'"
+
+
+def _fortran_record(path: Path) -> np.ndarray:
+    """A ground file's one Fortran unformatted record: its values (elements, GLL_POINT_COUNT,
+    GLL_POINT_COUNT)."""
+    data = path.read_bytes()
+    byte_count = int(np.frombuffer(data[:4], dtype="<i4")[0])
+    assert len(data) == byte_count + 8 and data[-4:] == data[:4]
+    return np.frombuffer(data[4:-4], dtype="<f4").reshape(
+        -1, mesh.GLL_POINT_COUNT, mesh.GLL_POINT_COUNT
+    )
+
+
+def test_a_split_run_cuts_its_ground_by_the_meshers_pieces(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    seen = tmp_path / "seen"
+    executable(
+        folder / "xspecfem2D",
+        f'cp -r DATA "{seen}"\n{STEP_LINE}\n' + _solver(run, tmp_path / "ran.log"),
+    )
+    kept_path = tmp_path / "kept" / f"{run.key}.npy"
+
+    _split_kept(run, kept_path, None)
+
+    assert (tmp_path / "nproc.log").read_text() == "NPROC = 2\n"
+    assert _launches(launched, "xmeshfem2D") == [1]
+    assert _launches(launched) == [2]
+    for name in ("rho", "vp", "vs", "Qkappa", "Qmu"):
+        whole = _model(run, name)
+        for piece in (0, 1):
+            np.testing.assert_array_equal(
+                _fortran_record(seen / f"proc{piece:06d}_{name}.bin"), whole[piece::2]
+            )
+    np.testing.assert_array_equal(np.load(kept_path), 0.0)
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+def test_a_split_run_stopping_at_its_start_is_run_again_then_on_one_process(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    executable(
+        folder / "xspecfem2D",
+        'grep -q "^NPROC = 1$" DATA/Par_file || { echo "Floating-point exception"; exit 136; }\n'
+        + _solver(run, tmp_path / "ran.log"),
+    )
+
+    kept_path = tmp_path / "kept" / f"{run.key}.npy"
+
+    with pytest.warns(UserWarning, match="stopped at its start twice on 2 processes"):
+        _split_kept(run, kept_path, None)
+
+    assert _launches(launched) == [2, 2, 1]
+    np.testing.assert_array_equal(np.load(kept_path), 0.0)
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+def test_a_split_run_failing_after_its_first_step_fails_as_before(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    executable(folder / "xspecfem2D", f"{STEP_LINE}\necho 'the run went wrong'\nexit 1")
+
+    with pytest.raises(RuntimeError, match="xspecfem2D failed"):
+        _split_kept(run, tmp_path / "kept" / f"{run.key}.npy", None)
+
+    assert _launches(launched) == [2]
+    (left,) = (cache_folder / "scratch").iterdir()  # its logs kept
+    assert "the run went wrong" in (left / "xspecfem2D.log").read_text()
+
+
+def test_a_stop_is_never_tried_again(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    executable(folder / "xspecfem2D", "sleep 30")
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    started = time.perf_counter()
+
+    with pytest.raises(Stopped):
+        _split_kept(run, tmp_path / "kept" / f"{run.key}.npy", stop)
+
+    assert time.perf_counter() - started < 10
+    assert _launches(launched) == [2]
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_an_mpi_build_without_mpirun_says_how_to_get_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _specfem2d(tmp_path / "bin", monkeypatch, {**TESTED, "mpi": True})
+    (tmp_path / "no-mpirun").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "no-mpirun"))
+
+    with pytest.raises(RuntimeError, match=r"mpirun is not on the PATH.*Open MPI"):
+        runs.simulate([_run()])
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_mpi_runs_are_allowed_as_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Open MPI's mpirun refuses root (a container's, a notebook's) unless told.
+    run = _run()
+    folder = tmp_path / "bin"
+    _mpi(folder, monkeypatch, tmp_path)
+    allowed = tmp_path / "allowed.log"
+    executable(
+        folder / "xspecfem2D",
+        f'env | grep "^OMPI_ALLOW_RUN_AS_ROOT" | sort > "{allowed}"\n'
+        + _solver(run, tmp_path / "ran.log"),
+    )
+
+    runs.simulate([run])
+
+    assert allowed.read_text() == "OMPI_ALLOW_RUN_AS_ROOT=1\nOMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n"
 
 
 # A solver standing for SPECFEM2D's: each station's record decays as exp(-i/50), plus, where
