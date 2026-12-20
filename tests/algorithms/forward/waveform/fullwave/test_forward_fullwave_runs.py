@@ -718,7 +718,7 @@ def test_each_run_kept_is_counted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mpi: bool
 ) -> None:
     # With Open MPI, the third run is made on both cores once the first two are.
-    _specfem2d(tmp_path / "bin", monkeypatch, TESTED | {"mpi": mpi})
+    _mpi(tmp_path / "bin", monkeypatch, tmp_path, TESTED | {"mpi": mpi})
 
     def execute(
         folder: Path,
