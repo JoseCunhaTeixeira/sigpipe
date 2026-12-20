@@ -12,7 +12,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     SPECFEM2D_VERSION,
 )
 
-TESTED = {"version": SPECFEM2D_VERSION, "commit": SPECFEM2D_COMMIT, "cuda": False}
+TESTED = {"version": SPECFEM2D_VERSION, "commit": SPECFEM2D_COMMIT, "cuda": False, "mpi": False}
 # An image's labels as the install command writes them.
 LABELS = {programs.VERSION_LABEL: SPECFEM2D_VERSION, programs.COMMIT_LABEL: SPECFEM2D_COMMIT}
 

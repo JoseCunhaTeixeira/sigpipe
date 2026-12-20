@@ -141,7 +141,8 @@ class Programs(Model):
     """SPECFEM2D's programs as found (find_programs): where (`source`: the folder SIGPIPE_SPECFEM2D
     names, the install command's, the PATH's, or the image), their `folder` (None in the image),
     the release (`version`, as v8.1.0) and the `commit` they were built from (None where
-    unknown), whether they are built for NVIDIA's GPUs (`cuda`), and the build's name, under
+    unknown), whether they are built for NVIDIA's GPUs (`cuda`) and with Open MPI (`mpi`: a run
+    then shares the cores it is given, split over that many processes), and the build's name, under
     which the runs keep what it makes (`build_name`: its release and commit, as
     v8.1.0-dc4b653…, where both are known, so that a rebuild of a release keeps its runs; else
     sha256- and its programs' checksum or its image's ID)."""
@@ -151,6 +152,7 @@ class Programs(Model):
     version: str | None
     commit: str | None
     cuda: bool
+    mpi: bool
     build_name: str
 
     @property

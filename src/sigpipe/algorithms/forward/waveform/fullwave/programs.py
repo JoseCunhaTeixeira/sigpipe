@@ -11,14 +11,15 @@ order:
 4. the image the install command builds with Docker (`install --docker`): CUDA_IMAGE, built for
    NVIDIA's GPUs (`--cuda`), else IMAGE.
 
-A folder's release, commit and CUDA are read from the install command's record beside it
+A folder's release, commit, CUDA and MPI are read from the install command's record beside it
 (BUILD_RECORD, in the folder's parent), else from a source build's own files there
 (setup/version.fh, the Makefile); an image's from its labels. A build is named by its release
 and commit where both are known, else by its programs' checksum or its image's ID
 (Programs.build_name): the runs keep what a build makes under its name. A CUDA build runs only the
 plane-strain runs without C-PML (Stacey's boundaries, or free edges) on its GPU, the only runs
 SPECFEM2D runs there: the others, the default C-PML's too, run on the CPU (runs.py warns of
-them)."""
+them). A build with Open MPI (built so where its Fortran compiler is found: build.sh) runs each
+program under its mpirun, a run on the processes it is given (runs.py says how)."""
 
 import hashlib
 import json
@@ -43,11 +44,13 @@ VARIABLE = "SIGPIPE_SPECFEM2D"
 # Programs).
 INSTALL_FOLDER = Path.home() / ".local" / "share" / "sigpipe" / "specfem2d" / "8.1.0"
 INSTALL_COMMAND = "python -m sigpipe.specfem2d install"
-# The install command's record of a build, beside its bin: its release, commit and CUDA.
+# The install command's record of a build, beside its bin: its release, commit, CUDA and MPI.
 BUILD_RECORD = "sigpipe-specfem2d.json"
-# An image's labels saying its build's release and commit (CUDA's images by their name).
+# An image's labels saying its build's release and commit, and whether it has Open MPI ("true");
+# CUDA's images by their name.
 VERSION_LABEL = "sigpipe.specfem2d.version"
 COMMIT_LABEL = "sigpipe.specfem2d.commit"
+MPI_LABEL = "sigpipe.specfem2d.mpi"
 # How long Docker is waited for to say whether it holds an image (s).
 _DOCKER_TIMEOUT_S = 60.0
 
@@ -57,11 +60,13 @@ class ProgramsMissing(RuntimeError):
 
 
 class _BuildRecord(Model):
-    """The install command's record of a build (BUILD_RECORD)."""
+    """The install command's record of a build (BUILD_RECORD): a record written before builds
+    could have Open MPI holds no `mpi`, its build serial."""
 
     version: str
     commit: str
     cuda: bool
+    mpi: bool = False
 
 
 def find_programs() -> Programs:
@@ -97,13 +102,15 @@ def find_programs() -> Programs:
 
 
 def check() -> str:
-    """What find_programs finds, in a line: SPECFEM2D's release and commit, where, and for the
-    CPU or for NVIDIA's GPUs (and which runs go there). ProgramsMissing as find_programs'."""
+    """What find_programs finds, in a line: SPECFEM2D's release and commit, where, for the CPU or
+    for NVIDIA's GPUs (and which runs go there), and whether a run can share cores (Open MPI).
+    ProgramsMissing as find_programs'."""
     return describe(find_programs())
 
 
 def describe(programs: Programs) -> str:
-    """`programs` in a line: their release and commit, where, and for the CPU or the GPU."""
+    """`programs` in a line: their release and commit, where, for the CPU or the GPU, and with
+    Open MPI or without."""
     where = {
         "variable": f"in {programs.folder} ({VARIABLE})",
         "installed": f"in {programs.folder} (from the install command)",
@@ -117,7 +124,12 @@ def describe(programs: Programs) -> str:
         if programs.cuda
         else "A CPU build."
     )
-    return f"{_release(programs.version, programs.commit)} {where}. {device}"
+    cores = (
+        "Built with Open MPI: a run can share the cores it is given."
+        if programs.mpi
+        else "Built without MPI: a core a run."
+    )
+    return f"{_release(programs.version, programs.commit)} {where}. {device} {cores}"
 
 
 def untested_warning(version: str | None, commit: str | None) -> str | None:
@@ -171,6 +183,7 @@ def programs_in_image(image: str) -> Programs | None:
             version=version,
             commit=commit,
             cuda=image == CUDA_IMAGE,
+            mpi=labels.get(MPI_LABEL) == "true",
             build_name=_build_name(version, commit)
             or f"sha256-{inspected['Id'].removeprefix('sha256:')}",
         )
@@ -189,12 +202,12 @@ def _holds_programs(folder: Path) -> bool:
 
 
 def _in_folder(source: ProgramsSource, folder: Path) -> Programs:
-    """The programs in `folder`, their release, commit and CUDA read beside it (the module says
-    where), None where unknown."""
+    """The programs in `folder`, their release, commit, CUDA and MPI read beside it (the module
+    says where), None where unknown."""
     record = folder.parent / BUILD_RECORD
     if record.is_file():
         built = _BuildRecord.model_validate_json(record.read_text(encoding="utf-8"))
-        version, commit, cuda = built.version, built.commit, built.cuda
+        version, commit, cuda, mpi = built.version, built.commit, built.cuda, built.mpi
     else:
         versions = folder.parent / "setup" / "version.fh"
         text = versions.read_text(errors="replace") if versions.is_file() else ""
@@ -203,12 +216,14 @@ def _in_folder(source: ProgramsSource, folder: Path) -> Programs:
         version = _quoted(text, "git_package_version")
         commit = _quoted(text, "git_commit_version")
         cuda = re.search(r"^CUDA\s*=\s*yes\b", made, re.MULTILINE) is not None
+        mpi = re.search(r"^MPI\s*=\s*yes\b", made, re.MULTILINE) is not None
     return Programs(
         source=source,
         folder=folder,
         version=version,
         commit=commit,
         cuda=cuda,
+        mpi=mpi,
         build_name=_build_name(version, commit) or f"sha256-{_programs_checksum(folder)}",
     )
 

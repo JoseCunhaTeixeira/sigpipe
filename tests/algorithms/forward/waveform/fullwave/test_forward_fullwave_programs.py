@@ -4,8 +4,10 @@ release or another, into its folder or one's own, as an image, for CUDA's genera
 found), and run in a folder or in the image; build.sh saying how to get what it misses. Programs,
 Docker and bash are stand-ins on the PATH: SPECFEM2D itself is not needed."""
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -176,6 +178,9 @@ def test_check_says_where_which_version_and_gpu(nowhere: Path) -> None:
     assert said.startswith(f"SPECFEM2D v8.1.0 (dc4b653) in {folder} (from the install command).")
     assert "A CUDA build for NVIDIA GPUs. The GPU runs only plane strain without C-PML" in said
     assert "Other runs, the default C-PML included, use the CPU." in said
+    assert said.endswith("Built without MPI: a core a run.")
+    fake_programs(folder, TESTED | {"mpi": True})
+    assert check().endswith("Built with Open MPI: a run can share the cores it is given.")
 
 
 def test_docker_not_answering_is_an_error_naming_it(
@@ -203,7 +208,13 @@ def test_docker_hanging_is_an_error_naming_it_never_a_wait(
 
 def test_an_image_runs_each_program_in_a_container_on_the_run_folder() -> None:
     image = Programs(
-        source="image", folder=None, version=None, commit=None, cuda=False, build_name="an image"
+        source="image",
+        folder=None,
+        version=None,
+        commit=None,
+        cuda=False,
+        mpi=False,
+        build_name="an image",
     )
     user = f"{os.getuid()}:{os.getgid()}"
 
@@ -272,6 +283,103 @@ def test_build_script_says_the_clone_is_not_at_the_commit_given(tmp_path: Path) 
         f"({SPECFEM2D_COMMIT})"
     ) in built.stderr
     assert not (tmp_path / "out").exists()
+
+
+# The system's tools build.sh and its stand-ins use, linked into a folder of their own: a PATH
+# without the system's folders, which may hold Open MPI.
+SYSTEM_TOOLS = ("cat", "chmod", "cp", "dirname", "grep", "mkdir", "mktemp", "rm", "tail", "touch")
+
+
+def _build(tmp_path: Path, mpirun_says: str | None) -> subprocess.CompletedProcess[str]:
+    """build.sh run with stand-ins for its tools: compilers that do nothing, a make that makes the
+    programs, a git whose clone holds a configure writing its arguments into configure.log; and
+    where `mpirun_says` gives what its --version prints, Open MPI's Fortran compiler and an mpirun
+    saying it."""
+    tools = tmp_path / "tools"
+    for tool in ("gcc", "g++", "gfortran"):
+        executable(tools / tool, "exit 0")
+    executable(tools / "make", "mkdir -p bin && touch bin/xmeshfem2D bin/xspecfem2D")
+    configure = f'#!/bin/sh\\necho "$@" >> "{tmp_path / "configure.log"}"\\n'
+    executable(
+        tools / "git",
+        'case "$*" in\n'
+        f'  *" clone "*) for last; do :; done; mkdir -p "$last"; printf \'{configure}\' '
+        '> "$last/configure"; chmod +x "$last/configure" ;;\n'
+        f"  *rev-parse*) echo {SPECFEM2D_COMMIT} ;;\n"
+        "esac",
+    )
+    if mpirun_says is not None:
+        executable(tools / "mpif90", "exit 0")
+        executable(tools / "mpirun", f'echo "{mpirun_says}"')
+    system = tmp_path / "system"
+    system.mkdir()
+    for tool in SYSTEM_TOOLS:
+        found = shutil.which(tool)
+        assert found is not None, f"{tool} is not on this system"
+        (system / tool).symlink_to(found)
+    return subprocess.run(
+        ["/bin/bash", str(installing.BUILD_SCRIPT), "--prefix", str(tmp_path / "out"),
+         "--version", SPECFEM2D_VERSION, "--commit", SPECFEM2D_COMMIT],
+        env={"PATH": f"{tools}{os.pathsep}{system}", "HOME": str(tmp_path),
+             "TMPDIR": str(tmp_path)},
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+
+
+def test_build_script_builds_with_open_mpi_where_its_compiler_is_found(tmp_path: Path) -> None:
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.11")
+
+    assert built.returncode == 0, built.stderr
+    configured = (tmp_path / "configure.log").read_text().split()
+    assert "--with-mpi" in configured
+    assert "MPIFC=mpif90" in configured
+    assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text()) == {
+        "version": SPECFEM2D_VERSION,
+        "commit": SPECFEM2D_COMMIT,
+        "cuda": False,
+        "mpi": True,
+    }
+
+
+@pytest.mark.parametrize("mpirun_says", [None, "HYDRA build details:"], ids=["none", "mpich"])
+def test_build_script_builds_a_core_a_run_without_open_mpi(
+    tmp_path: Path, mpirun_says: str | None
+) -> None:
+    built = _build(tmp_path, mpirun_says)
+
+    assert built.returncode == 0, built.stderr
+    assert "--with-mpi" not in (tmp_path / "configure.log").read_text()
+    assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())["mpi"] is False
+    assert "Open MPI not found: a run takes one core." in built.stdout
+
+
+def test_a_build_says_whether_its_runs_share_cores(
+    nowhere: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_mpi = programs_in_folder(
+        fake_programs(nowhere / "mpi" / "bin", TESTED | {"mpi": True}).parent
+    )
+    before_mpi = programs_in_folder(fake_programs(nowhere / "before" / "bin", TESTED).parent)
+    assert with_mpi is not None and with_mpi.mpi
+    assert before_mpi is not None and not before_mpi.mpi  # a record from before: serial
+    for said, split in (("yes", True), ("no", False)):  # a source build: its Makefile says
+        source = nowhere / f"source-{said}"
+        fake_programs(source / "bin")
+        (source / "setup").mkdir()
+        (source / "setup" / "version.fh").write_text(
+            f'  character(len=*), parameter :: git_package_version = "{SPECFEM2D_VERSION}"\n'
+            f'  character(len=*), parameter :: git_commit_version = "{SPECFEM2D_COMMIT}"\n'
+        )
+        (source / "Makefile").write_text(f"CUDA = no\nMPI = {said}\n")
+        built = programs_in_folder(source)
+        assert built is not None and built.mpi is split
+    docker = fake_docker(nowhere / "docker", {IMAGE: LABELS | {programs.MPI_LABEL: "true"}})
+    monkeypatch.setenv("PATH", str(docker))
+    image = programs.programs_in_image(IMAGE)
+    assert image is not None and image.mpi
+    fake_docker(docker, {IMAGE: LABELS})  # an image from before: serial
+    image = programs.programs_in_image(IMAGE)
+    assert image is not None and not image.mpi
 
 
 @pytest.fixture
@@ -361,7 +469,8 @@ def test_a_folder_elsewhere_is_found_through_the_variable_the_command_says(
     assert build_log.read_text().splitlines()[1:3] == ["--prefix", str(nowhere / "own")]
     assert main(["install", "--folder", "own"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"SPECFEM2D v8.1.0 (dc4b653) in {own} (SIGPIPE_SPECFEM2D). A CPU build.",
+        f"SPECFEM2D v8.1.0 (dc4b653) in {own} (SIGPIPE_SPECFEM2D). A CPU build. Built without "
+        "MPI: a core a run.",
         f"Set SIGPIPE_SPECFEM2D to {own} for sigpipe's runs to find it",
     ]
     monkeypatch.setenv(programs.VARIABLE, str(own))
@@ -456,5 +565,5 @@ def test_the_command_line_checks_and_says_how_to_install(
 
     assert main(["check"]) == 0
     assert capsys.readouterr().out == f"SPECFEM2D v8.1.0 (dc4b653) in {folder} " + (
-        "(from the install command). A CPU build.\n"
+        "(from the install command). A CPU build. Built without MPI: a core a run.\n"
     )

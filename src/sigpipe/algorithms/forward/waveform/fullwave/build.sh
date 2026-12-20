@@ -2,10 +2,11 @@
 # SPECFEM2D's mesher and solver built for sigpipe's runs. `python -m sigpipe.specfem2d install`
 # runs this script, and so does its Dockerfile: it clones SPECFEM2D's release at its commit
 # (checked), configures it with gfortran and a C and a C++ compiler (its configure checks both;
-# and with NVIDIA's CUDA for --cuda's generation),
-# builds xmeshfem2D and xspecfem2D, and installs them into PREFIX/bin with the record of what was
-# built (PREFIX/sigpipe-specfem2d.json). It installs no system package: without a tool it needs,
-# it says how to get it and exits with status 2. Bash 3.2 or later (macOS's own).
+# and with NVIDIA's CUDA for --cuda's generation; and with Open MPI where its Fortran compiler,
+# mpif90, is found, a run then sharing cores), builds xmeshfem2D and xspecfem2D, and installs
+# them into PREFIX/bin with the record of what was built (PREFIX/sigpipe-specfem2d.json). It
+# installs no system package: without a tool it needs, it says how to get it and exits with
+# status 2. Bash 3.2 or later (macOS's own).
 #
 #   build.sh --prefix PREFIX --version VERSION --commit COMMIT [--cuda GENERATION] [--jobs N]
 set -euo pipefail
@@ -70,6 +71,18 @@ if [ -n "$cuda" ] && ! command -v nvcc > /dev/null 2>&1; then
   exit 2
 fi
 
+# Open MPI's Fortran compiler, where found: a run can then share cores (its mpirun's flags are Open
+# MPI's: another MPI is not used).
+if command -v mpif90 > /dev/null 2>&1 && mpirun --version 2> /dev/null | grep -q "Open MPI"; then
+  mpi=true
+  mpi_options=(--with-mpi MPIFC=mpif90)
+  with_mpi=" and Open MPI"
+else
+  mpi=false
+  mpi_options=()
+  with_mpi=""
+fi
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/sigpipe-specfem2d.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 log="$work/build.log"
@@ -91,14 +104,20 @@ if [ "$found" != "$commit" ]; then
 fi
 cd "$work/specfem2d"
 
+if [ "$mpi" = false ]; then
+  step "Open MPI not found: a run takes one core. To share cores, install Open MPI" \
+    "(docs/specfem2d.md says how), then run the install again."
+fi
 if [ -n "$cuda" ]; then
-  step "configuring it with gfortran and CUDA ($cuda)"
+  step "configuring it with gfortran, CUDA ($cuda)$with_mpi"
   cuda_home="$(dirname "$(dirname "$(command -v nvcc)")")"
   ./configure FC=gfortran CC="$c_compiler" --with-cuda="$cuda" CUDA_LIB="$cuda_home/lib64" \
-    CUDA_INC="$cuda_home/include" >> "$log" 2>&1 || failed "configuring"
+    CUDA_INC="$cuda_home/include" ${mpi_options[@]+"${mpi_options[@]}"} >> "$log" 2>&1 \
+    || failed "configuring"
 else
-  step "configuring it with gfortran"
-  ./configure FC=gfortran CC="$c_compiler" >> "$log" 2>&1 || failed "configuring"
+  step "configuring it with gfortran$with_mpi"
+  ./configure FC=gfortran CC="$c_compiler" ${mpi_options[@]+"${mpi_options[@]}"} >> "$log" 2>&1 \
+    || failed "configuring"
 fi
 step "building xmeshfem2D and xspecfem2D on $jobs cores (some minutes)"
 make -j "$jobs" xmeshfem2D xspecfem2D >> "$log" 2>&1 || failed "building"
@@ -107,6 +126,6 @@ step "installing them into $prefix"
 mkdir -p "$prefix/bin"
 cp bin/xmeshfem2D bin/xspecfem2D "$prefix/bin/"
 if [ -n "$cuda" ]; then built_for_cuda=true; else built_for_cuda=false; fi
-printf '{"version": "%s", "commit": "%s", "cuda": %s}\n' "$version" "$commit" "$built_for_cuda" \
-  > "$prefix/sigpipe-specfem2d.json"
+printf '{"version": "%s", "commit": "%s", "cuda": %s, "mpi": %s}\n' "$version" "$commit" \
+  "$built_for_cuda" "$mpi" > "$prefix/sigpipe-specfem2d.json"
 step "SPECFEM2D $version is installed in $prefix"
