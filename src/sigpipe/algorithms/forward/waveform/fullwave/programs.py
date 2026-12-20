@@ -18,8 +18,9 @@ and commit where both are known, else by its programs' checksum or its image's I
 (Programs.build_name): the runs keep what a build makes under its name. A CUDA build runs only the
 plane-strain runs without C-PML (Stacey's boundaries, or free edges) on its GPU, the only runs
 SPECFEM2D runs there: the others, the default C-PML's too, run on the CPU (runs.py warns of
-them). A build with Open MPI (built so where its Fortran compiler is found: build.sh) runs each
-program under its mpirun, a run on the processes it is given (runs.py says how)."""
+them). A build with Open MPI (built so where its Fortran compiler is found and SPECFEM2D builds
+with it: build.sh) runs each program under its mpirun, a run on the processes it is given (runs.py
+says how)."""
 
 import hashlib
 import json

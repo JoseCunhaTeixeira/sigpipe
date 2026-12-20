@@ -317,23 +317,41 @@ def test_build_script_says_the_clone_is_not_at_the_commit_given(tmp_path: Path) 
 SYSTEM_TOOLS = ("cat", "chmod", "cp", "dirname", "grep", "mkdir", "mktemp", "rm", "tail", "touch")
 
 
-def _build(tmp_path: Path, mpirun_says: str | None) -> subprocess.CompletedProcess[str]:
-    """build.sh run with stand-ins for its tools: compilers that do nothing, a make that makes the
-    programs, a git whose clone holds a configure writing its arguments into configure.log (a line
-    each); and
+def _build(
+    tmp_path: Path, mpirun_says: str | None, mpi_build_fails: bool = False, fix_applies: bool = True
+) -> subprocess.CompletedProcess[str]:
+    """build.sh run with stand-ins for its tools: compilers that do nothing, a make that writes its
+    arguments into make.log (a line a call) and makes the programs (where `mpi_build_fails`, not
+    once configured with Open MPI: its link fails), a git that writes its arguments into git.log,
+    the patch it is given to apply into applied.patch (failing where not `fix_applies`), and whose
+    clone holds a configure writing its arguments into configure.log (a line each, then "--"); and
     where `mpirun_says` gives what its --version prints, Open MPI's Fortran compiler and an mpirun
     saying it."""
     tools = tmp_path / "tools"
     for tool in ("gcc", "g++", "gfortran"):
         executable(tools / tool, "exit 0")
-    executable(tools / "make", "mkdir -p bin && touch bin/xmeshfem2D bin/xspecfem2D")
-    configure = f'#!/bin/sh\\nfor arg; do echo "$arg" >> "{tmp_path / "configure.log"}"; done\\n'
+    failing = (
+        'grep -q -- --with-mpi configured && echo "undefined reference to mpi_init_" && exit 2\n'
+    )
+    executable(
+        tools / "make",
+        f'echo "$*" >> "{tmp_path / "make.log"}"\n'
+        + (failing if mpi_build_fails else "")
+        + "mkdir -p bin && touch bin/xmeshfem2D bin/xspecfem2D",
+    )
+    log = tmp_path / "configure.log"
+    configure = (
+        f'#!/bin/sh\\nfor arg; do echo "$arg" >> "{log}"; done\\necho -- >> "{log}"\\n'
+        'for arg; do echo "$arg"; done > configured\\n'
+    )
     executable(
         tools / "git",
+        f'echo "$*" >> "{tmp_path / "git.log"}"\n'
         'case "$*" in\n'
         f'  *" clone "*) for last; do :; done; mkdir -p "$last"; printf \'{configure}\' '
         '> "$last/configure"; chmod +x "$last/configure" ;;\n'
         f"  *rev-parse*) echo {SPECFEM2D_COMMIT} ;;\n"
+        f'  apply*) cat > "{tmp_path / "applied.patch"}"{"" if fix_applies else "; exit 1"} ;;\n'
         "esac",
     )
     if mpirun_says is not None:
@@ -381,7 +399,65 @@ def test_build_script_builds_a_core_a_run_without_open_mpi(
     assert "--with-mpi" not in configured
     assert "CC=gcc" in configured
     assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())["mpi"] is False
-    assert "Open MPI not found: a run takes one core." in built.stdout
+    assert (
+        "Open MPI not found: a run takes one core. To share cores, install Open MPI (sigpipe's "
+        "README says how), then run the install again." in built.stdout
+    )
+
+
+def test_build_script_builds_a_core_a_run_where_its_build_with_open_mpi_fails(
+    tmp_path: Path,
+) -> None:
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.11", mpi_build_fails=True)
+
+    assert built.returncode == 0, built.stderr
+    with_mpi, without, _ = (tmp_path / "configure.log").read_text().split("\n--\n")
+    assert "--with-mpi" in with_mpi.splitlines()
+    assert without.splitlines() == ["FC=gfortran", "CC=gcc"]  # as where Open MPI is not found
+    assert (tmp_path / "make.log").read_text().splitlines() == ["-j 1 xmeshfem2D xspecfem2D"] * 2
+    assert "clean -fdxq" in (tmp_path / "git.log").read_text().splitlines()  # its first build gone
+    assert "building with Open MPI failed" in built.stderr
+    assert "undefined reference to mpi_init_" in built.stderr  # why, its output's end
+    assert "building it again without Open MPI: a run takes one core." in built.stdout
+    assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())["mpi"] is False
+
+
+def test_build_script_fixes_specfem2d_before_configuring_it(tmp_path: Path) -> None:
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.11")
+
+    assert built.returncode == 0, built.stderr
+    assert "apply" in (tmp_path / "git.log").read_text().splitlines()
+    fix = (tmp_path / "applied.patch").read_text().splitlines()
+    assert "+++ b/src/specfem2D/prepare_attenuation.f90" in fix
+    # Each C-PML point's own relaxation rates, set ahead of every region's branch (SPECFEM2D sets
+    # them in its corners' only).
+    code = [line[1:].strip() for line in fix]
+    ahead = code[
+        code.index("if (ATTENUATION_VISCOELASTIC) then") + 1 : code.index(
+            "if (region_CPML(ispec) == CPML_XZ) then"
+        )
+    ]
+    assert "tauinvnu(i_sls) = inv_tau_sigma_nu1(i,j,ispec,i_sls)" in ahead
+    assert "tauinvnu(i_sls+N_SLS) = inv_tau_sigma_nu2(i,j,ispec,i_sls)" in ahead
+    said = built.stdout.splitlines()
+    steps = [
+        next(at for at, line in enumerate(said) if line.startswith(f"build.sh: {step}"))
+        for step in ("cloning", "fixing", "configuring")
+    ]
+    assert steps == sorted(steps)
+
+
+def test_build_script_builds_a_release_its_fix_does_not_apply_to_without_it(
+    tmp_path: Path,
+) -> None:
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.11", fix_applies=False)
+
+    assert built.returncode == 0, built.stderr
+    assert (tmp_path / "out" / "bin" / "xspecfem2D").is_file()
+    assert (
+        f"build.sh: the fix does not apply to SPECFEM2D {SPECFEM2D_VERSION}: built without it, a "
+        "run with C-PML under attenuation may stop at its start." in built.stdout
+    )
 
 
 def test_a_build_says_whether_its_runs_share_cores(

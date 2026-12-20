@@ -10,7 +10,7 @@ import re
 import threading
 import time
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -1022,8 +1022,13 @@ def test_a_split_run_stopping_at_its_start_is_run_again_then_on_one_process(
     )
 
     kept_path = tmp_path / "kept" / f"{run.key}.npy"
+    told = (
+        "SPECFEM2D stopped at its start twice on 2 processes: this run is made on one process. A "
+        "build without sigpipe's fix to its C-PML under attenuation stops so; "
+        f"`{programs.INSTALL_COMMAND}` builds it fixed."
+    )
 
-    with pytest.warns(UserWarning, match="stopped at its start twice on 2 processes"):
+    with pytest.warns(UserWarning, match=re.escape(told)):
         _split_kept(run, kept_path, None)
 
     assert _launches(launched) == [2, 2, 1]
@@ -1068,16 +1073,29 @@ def test_a_stop_is_never_tried_again(
     assert not any((cache_folder / "scratch").iterdir())
 
 
-@pytest.mark.usefixtures("cache_folder")
-def test_an_mpi_build_without_mpirun_says_how_to_get_it_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.filterwarnings("error:SPECFEM2D stopped at its start")
+def test_an_mpi_build_without_mpirun_says_how_to_get_it_back_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_folder: Path
 ) -> None:
     _specfem2d(tmp_path / "bin", monkeypatch, {**TESTED, "mpi": True})
     (tmp_path / "no-mpirun").mkdir()
     monkeypatch.setenv("PATH", str(tmp_path / "no-mpirun"))
 
     with pytest.raises(RuntimeError, match=r"mpirun is not on the PATH.*Open MPI"):
-        runs.simulate([_run()])
+        runs.simulate([_run()], 2)  # a split run: not tried again, nor on one process
+
+    assert not any((cache_folder / "scratch").glob("*"))  # no folder begun
+
+
+@pytest.mark.usefixtures("cache_folder")
+@pytest.mark.parametrize("call", [runs.simulate, runs.time_runs], ids=["simulate", "time_runs"])
+def test_runs_are_made_on_one_core_at_least(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: Callable[[list[runs.Run], int], object]
+) -> None:
+    _specfem2d(tmp_path / "bin", monkeypatch)
+
+    with pytest.raises(ValueError, match=r"workers must be at least 1\. Got 0\."):
+        call([_run()], 0)
 
 
 @pytest.mark.usefixtures("cache_folder")
@@ -1454,8 +1472,8 @@ def test_an_mpi_builds_dumps_are_kept_without_their_padding(
     np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, len(rows), axis=1))
 
 
-# _PADDED_DUMPS stopping at its start where split (no time step said), as SPECFEM2D's C-PML with
-# attenuation can.
+# _PADDED_DUMPS stopping at its start where split (no time step said), as SPECFEM2D's C-PML under
+# attenuation can in a build without build.sh's fix.
 _PADDED_DUMPS_ON_ONE = _PADDED_DUMPS.replace(
     "step_count, steps_between =",
     'if entry("NPROC") > 1:\n    raise SystemExit("Floating-point exception")\n'

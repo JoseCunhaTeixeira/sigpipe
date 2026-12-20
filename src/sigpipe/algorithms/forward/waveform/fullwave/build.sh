@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # SPECFEM2D's mesher and solver built for sigpipe's runs. `python -m sigpipe.specfem2d install`
 # runs this script, and so does its Dockerfile: it clones SPECFEM2D's release at its commit
-# (checked), configures it with gfortran and a C and a C++ compiler (its configure checks both;
+# (checked), fixes its C-PML under attenuation (where the fix applies: 8.1.0's code, its devel's),
+# configures it with gfortran and a C and a C++ compiler (its configure checks both;
 # and with NVIDIA's CUDA for --cuda's generation; and with Open MPI where its Fortran compiler,
-# mpif90, is found, a run then sharing cores), builds xmeshfem2D and xspecfem2D, and installs
+# mpif90, is found, a run then sharing cores, built again without it where it fails with it),
+# builds xmeshfem2D and xspecfem2D, and installs
 # them into PREFIX/bin with the record of what was built (PREFIX/sigpipe-specfem2d.json). It
 # installs no system package: without a tool it needs, it says how to get it and exits with
 # status 2. Bash 3.2 or later (macOS's own).
@@ -79,17 +81,17 @@ if command -v mpif90 > /dev/null 2>&1 && mpirun --version 2> /dev/null | grep -q
   with_mpi=" and Open MPI"
   # The SCOTCH SPECFEM2D bundles to cut a run's mesh, built with the C compiler as configure has
   # it, is C older than C23, which GCC 15 and later compile by default: compiled as C17.
+  plain_c_compiler="$c_compiler"
   c_compiler="$c_compiler -std=gnu17"
 else
   mpi=false
-  mpi_options=()
   with_mpi=""
 fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/sigpipe-specfem2d.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 log="$work/build.log"
-step() { printf 'build.sh: %s\n' "$1"; }
+step() { printf 'build.sh: %s\n' "$*"; }
 failed() {
   echo "build.sh: $1 failed; the end of its output:" >&2
   tail -n 40 "$log" >&2
@@ -107,23 +109,67 @@ if [ "$found" != "$commit" ]; then
 fi
 cd "$work/specfem2d"
 
+# With attenuation, the separation of each C-PML point's coefficients from its relaxation rates
+# read the rates SPECFEM2D sets at the corners alone: unset where an edge came first, as on a
+# process of a run split over cores, a NaN among them stopping the run at its start. Fixed: each
+# point's own. A release the fix does not apply to is built without it.
+step "fixing its C-PML under attenuation (its edges read relaxation rates never set)"
+if ! git apply >> "$log" 2>&1 << 'FIX'
+diff --git a/src/specfem2D/prepare_attenuation.f90 b/src/specfem2D/prepare_attenuation.f90
+--- a/src/specfem2D/prepare_attenuation.f90
++++ b/src/specfem2D/prepare_attenuation.f90
+@@ -571,4 +571,13 @@
+           ! visco-elastic
+           if (ATTENUATION_VISCOELASTIC) then
++            ! sigpipe's fix: the point's own relaxation rates, compared below in every region
++            ! (SPECFEM2D sets them at the corners only, an edge reading them unset or a corner's)
++            if (ispec_is_elastic(ispec)) then
++              do i_sls = 1,N_SLS
++                tauinvnu(i_sls) = inv_tau_sigma_nu1(i,j,ispec,i_sls)
++                tauinvnu(i_sls+N_SLS) = inv_tau_sigma_nu2(i,j,ispec,i_sls)
++              enddo
++              call tauinvnu_arange_from_lt_to_gt(2*N_SLS,tauinvnu)
++            endif
+             if (region_CPML(ispec) == CPML_XZ) then
+               if (ispec_is_elastic(ispec)) then
+FIX
+then
+  step "the fix does not apply to SPECFEM2D $version: built without it, a run with C-PML" \
+    "under attenuation may stop at its start."
+fi
+
+# Configured with gfortran and the C compiler (and CUDA for --cuda's generation), with the options
+# given (Open MPI's, `with_mpi` saying so), then built; status 1 where a step fails, `failing`
+# naming it.
+configured_and_built() {
+  if [ -n "$cuda" ]; then
+    step "configuring it with gfortran, CUDA ($cuda)$with_mpi"
+    cuda_home="$(dirname "$(dirname "$(command -v nvcc)")")"
+    ./configure FC=gfortran CC="$c_compiler" --with-cuda="$cuda" CUDA_LIB="$cuda_home/lib64" \
+      CUDA_INC="$cuda_home/include" "$@" >> "$log" 2>&1 || { failing="configuring"; return 1; }
+  else
+    step "configuring it with gfortran$with_mpi"
+    ./configure FC=gfortran CC="$c_compiler" "$@" >> "$log" 2>&1 \
+      || { failing="configuring"; return 1; }
+  fi
+  step "building xmeshfem2D and xspecfem2D on $jobs cores (some minutes)"
+  make -j "$jobs" xmeshfem2D xspecfem2D >> "$log" 2>&1 || { failing="building"; return 1; }
+}
+
+failing=""
 if [ "$mpi" = false ]; then
   step "Open MPI not found: a run takes one core. To share cores, install Open MPI" \
     "(sigpipe's README says how), then run the install again."
+  configured_and_built || failed "$failing"
+elif ! configured_and_built "${mpi_options[@]}"; then
+  # SPECFEM2D not built with this Open MPI: built as where none is found, from the clone as fixed.
+  echo "build.sh: $failing with Open MPI failed; the end of its output:" >&2
+  tail -n 40 "$log" >&2
+  step "building it again without Open MPI: a run takes one core."
+  git clean -fdxq >> "$log" 2>&1 || failed "cleaning the clone"
+  mpi=false with_mpi="" c_compiler="$plain_c_compiler"
+  configured_and_built || failed "$failing"
 fi
-if [ -n "$cuda" ]; then
-  step "configuring it with gfortran, CUDA ($cuda)$with_mpi"
-  cuda_home="$(dirname "$(dirname "$(command -v nvcc)")")"
-  ./configure FC=gfortran CC="$c_compiler" --with-cuda="$cuda" CUDA_LIB="$cuda_home/lib64" \
-    CUDA_INC="$cuda_home/include" ${mpi_options[@]+"${mpi_options[@]}"} >> "$log" 2>&1 \
-    || failed "configuring"
-else
-  step "configuring it with gfortran$with_mpi"
-  ./configure FC=gfortran CC="$c_compiler" ${mpi_options[@]+"${mpi_options[@]}"} >> "$log" 2>&1 \
-    || failed "configuring"
-fi
-step "building xmeshfem2D and xspecfem2D on $jobs cores (some minutes)"
-make -j "$jobs" xmeshfem2D xspecfem2D >> "$log" 2>&1 || failed "building"
 
 step "installing them into $prefix"
 mkdir -p "$prefix/bin"

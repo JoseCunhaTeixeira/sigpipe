@@ -84,16 +84,22 @@ def _run(settings: Specfem2D = PLANE_STRAIN, quality_factor: float | None = None
 def _made(
     run: runs.Run, cores: int, cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """`run` made on `cores` in a cache of its own: its record, and its dumped points, each once
-    (a split run's pieces dump those they share twice), sorted, and their motion."""
+    """`run` made on `cores` in a cache of its own: its record, and its dumped points and their
+    motion as simulate hands them over."""
     monkeypatch.setenv(runs.CACHE_VARIABLE, str(cache))
     dumped: list[tuple[np.ndarray, np.ndarray]] = []
     (record,) = runs.simulate(
         [run], cores, on_frames=lambda _index, points, frames: dumped.append((points, frames))
     )
     ((points_m, frames),) = dumped
+    return record, points_m, frames
+
+
+def _each_once(points_m: np.ndarray, frames: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The points `points_m` each once (a split run's pieces dump those they share twice), sorted,
+    and their motion in `frames`."""
     points_m, first = np.unique(points_m, axis=0, return_index=True)
-    return record, points_m, frames[:, first]
+    return points_m, frames[:, first]
 
 
 @pytest.mark.parametrize(
@@ -112,6 +118,9 @@ def test_a_run_split_over_two_processes_records_what_one_process_does(
     record, points_m, frames = _made(run, 1, tmp_path / "one", monkeypatch)
     split_record, split_points_m, split_frames = _made(run, 2, tmp_path / "two", monkeypatch)
 
+    assert len(np.unique(points_m, axis=0)) == len(points_m)  # one process's each once: unpadded
+    points_m, frames = _each_once(points_m, frames)
+    split_points_m, split_frames = _each_once(split_points_m, split_frames)
     peak = float(np.abs(record).max())
     assert peak > 0.0
     assert float(np.abs(split_record - record).max()) <= SPLIT_MARGIN * peak

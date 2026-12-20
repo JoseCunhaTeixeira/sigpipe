@@ -66,9 +66,9 @@ any count), its ground's files are cut by them (_split_ground), and its solver r
 its records and dumps gathered on the first (its records one process's to float32's last digits,
 its dumps' points in another order, a few twice where its pieces meet, with the same motion); a run
 on one process has its dumps cut to its points (_dumps: SPECFEM2D pads them there). A run on
-several that stops at its start (SPECFEM2D's C-PML
-with attenuation can, reading a value it has not set: its solver then at no time step) is run
-again, then on one process, warned."""
+several that stops at its start (its solver at no time step: a build without build.sh's fix to
+SPECFEM2D's C-PML under attenuation can, reading values it never set) is run again, then on one
+process, warned."""
 
 import hashlib
 import math
@@ -648,7 +648,8 @@ def simulate(
     its frame_steps (frames, n, 2: along r or x, and along z, up; float32). A CUDA build runs on
     its GPU the runs that can go there, the others on the CPU, warned. `stop`, once set, ends the
     runs going and begins no other (their folders removed), nor any frames' handing over:
-    Stopped."""
+    Stopped. ValueError for fewer than one core."""
+    _check_cores(workers)
     programs = find_programs()
     with _cache_lock() as lock:
         lock_file(lock, shared=True)  # no call trims the cache while this one reads it
@@ -743,7 +744,8 @@ def time_runs(
     cut to a few hundred steps (_trial), its start timed from its launch and its steps by
     SPECFEM2D's own clock (_step_clock); `on_progress(done, total)` told first and as each layout
     is tried. `stop`, once set, ends the trials (their folders removed): Stopped. RuntimeError
-    where SPECFEM2D fails, or tells no step."""
+    where SPECFEM2D fails, or tells no step; ValueError for fewer than one core."""
+    _check_cores(workers)
     programs = find_programs()
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
@@ -792,6 +794,12 @@ def making_time(
         duration_s=preparing_s
         + sum(made.round_count * (made.start_s + made.step_count * made.step_s) for made in rounds),
     )
+
+
+def _check_cores(workers: int) -> None:
+    """ValueError unless `workers` gives one core at least."""
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1. Got {workers}.")
 
 
 def shared_cores(run_count: int, cores: int, split: bool) -> tuple[int, tuple[int, ...]]:
@@ -1026,7 +1034,13 @@ def _executed(run: Run, programs: Programs, stop: threading.Event | None, proces
     """The scratch folder of its own `programs` ran `run` in, on `processes` (_execute); a run on
     several that stopped at its start (its solver at no time step: _stepped) run again in another,
     then on one process, warned. A folder a stop ended the programs in removed, one they failed in
-    left for its logs (_left)."""
+    left for its logs (_left). RuntimeError before any, where a build with Open MPI finds no
+    mpirun."""
+    if programs.mpi and programs.folder is not None and not shutil.which(MPIRUN[0]):
+        raise RuntimeError(
+            "SPECFEM2D was built with Open MPI, whose mpirun is not on the PATH: install Open MPI "
+            f"again, or build SPECFEM2D again without it (`{INSTALL_COMMAND}`)."
+        )
     attempts = [processes, processes, 1] if processes > 1 else [1]
     while True:
         folder = _scratch(run)
@@ -1042,9 +1056,9 @@ def _executed(run: Run, programs: Programs, stop: threading.Event | None, proces
             shutil.rmtree(folder)
             if attempts == [1]:
                 warnings.warn(
-                    f"SPECFEM2D stopped at its start twice on {processes} processes (as its C-PML "
-                    "with attenuation can, reading a value it has not set): this run is made on "
-                    "one process.",
+                    f"SPECFEM2D stopped at its start twice on {processes} processes: this run is "
+                    "made on one process. A build without sigpipe's fix to its C-PML under "
+                    f"attenuation stops so; `{INSTALL_COMMAND}` builds it fixed.",
                     stacklevel=2,
                 )
             continue
@@ -1090,8 +1104,8 @@ def _execute(
     and the ground's files cut into the mesher's pieces where several: _split_ground), the mesher
     on one; on the GPU where the programs are a CUDA build's and the run can go there (GPU_MODE
     written there too). RuntimeError where a program fails (the serial build stops with status 0
-    on an error, which it writes to OUTPUT_FILES/error_message*.txt) or a build with Open MPI
-    finds no mpirun; ended once `stop` is set (_ended: Stopped)."""
+    on an error, which it writes to OUTPUT_FILES/error_message*.txt); ended once `stop` is set
+    (_ended: Stopped)."""
     (folder / "OUTPUT_FILES").mkdir(exist_ok=True)
     launched: list[tuple[str, str | int | float | bool]] = []
     if _on_gpu(run, programs):
@@ -1110,22 +1124,13 @@ def _execute(
             _split_ground(folder, program_processes)
         log_path = folder / f"{program}.log"
         with log_path.open("wb") as out:
-            try:
-                process = subprocess.Popen(
-                    programs.command(program, folder, program_processes),
-                    cwd=folder,
-                    stdout=out,
-                    stderr=subprocess.STDOUT,
-                    env=environment,
-                )
-            except FileNotFoundError:
-                if programs.mpi and programs.folder is not None and not shutil.which(MPIRUN[0]):
-                    raise RuntimeError(
-                        "SPECFEM2D was built with Open MPI, whose mpirun is not on the PATH: "
-                        "install Open MPI again, or build SPECFEM2D again without it "
-                        f"(`{INSTALL_COMMAND}`)."
-                    ) from None
-                raise
+            process = subprocess.Popen(
+                programs.command(program, folder, program_processes),
+                cwd=folder,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env=environment,
+            )
             status = _ended(process, stop)
         if status != 0 or any((folder / "OUTPUT_FILES").glob("error_message*.txt")):
             last_lines = log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:]
