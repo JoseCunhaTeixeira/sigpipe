@@ -49,6 +49,7 @@ model, active shots only.
 import math
 import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
@@ -89,7 +90,9 @@ from sigpipe.objects.records.stream import (
     span_sample_count,
     time_margin_s,
 )
-from sigpipe.running.tasks import ProgressCallback
+from sigpipe.running.stopping import finished
+from sigpipe.running.tasks import ProgressCallback, check
+from sigpipe.running.workers import one_thread_each
 
 # A run is tapered out over TAPER_FRACTION of the record's length after it, MIN_TAPER_SAMPLE_COUNT
 # of the record's samples at least.
@@ -168,11 +171,12 @@ def full_wave_run_waves(
     settings: Specfem2D,
     quantity: MotionQuantity,
     stop: threading.Event | None = None,
+    workers: int = 1,
 ) -> tuple[MeshedRun, Wavefield]:
     """The run that makes the shot of `acquisitions`' acquisition `shot_index` (from 0), as
     full_wave_shots makes it of the other arguments, made alone with its waves, `frame_count`
-    frames (shot_run_waves, at the acquisitions' places: shot_places). `stop`, once set, ends it
-    (sigpipe.running.tasks.Stopped)."""
+    frames, on the `workers` cores (shot_run_waves, at the acquisitions' places: shot_places).
+    `stop`, once set, ends it (sigpipe.running.tasks.Stopped)."""
     return shot_run_waves(
         ground,
         *shot_places(ground, acquisitions),
@@ -185,6 +189,7 @@ def full_wave_run_waves(
         quantity=quantity,
         frame_count=frame_count,
         stop=stop,
+        workers=workers,
     )
 
 
@@ -272,9 +277,9 @@ def synthesize_shots(
     by the receivers at `receiver_positions_m` and `receiver_depths_m` that record each (recorded:
     one at the source's point left out), each `duration_s` (s) long
     at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
-    damped by `quality_factor` (None: elastic; runs.prepare), their runs made `workers` at once,
-    their progress told and a stop heard (runs.simulate); and their runs' meshes, each meshed once
-    (meshed_runs). Where `frame_count` is given, each run's waves, that many frames of the records'
+    damped by `quality_factor` (None: elastic; runs.prepare), their runs made on the `workers`
+    cores, their progress told and a stop heard (runs.simulate); and their runs' meshes, each
+    meshed once, on the `workers` cores too (meshed_runs). Where `frame_count` is given, each run's waves, that many frames of the records'
     `quantity`, handed to `on_waves(run, waves)` with its mesh once the runs are made (the module
     says how; the stop heard between them). ValueError before any run for an axisymmetric
     geometry on a ground that changes along the line, and for a frame count without on_waves or
@@ -283,23 +288,22 @@ def synthesize_shots(
         raise ValueError(
             "Waves are asked with frame_count and on_waves together: give both, or neither"
         )
-    plans, run_rows = shot_runs(
+    plans, run_rows, meshed, runs = _line_runs(
         ground,
         source_positions_m,
         source_depths_m,
         receiver_positions_m,
         receiver_depths_m,
+        sampling_frequency_hz,
+        duration_s,
+        wavelet,
+        quality_factor,
         settings,
+        None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity),
+        workers,
+        None,
+        stop,
     )
-    meshed = meshed_runs(plans, run_rows, wavelet, settings)
-    frames = None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity)
-    runs = [
-        _prepared(
-            plan, run.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s, settings,
-            frames,
-        )
-        for plan, run in zip(plans, meshed, strict=True)
-    ]  # fmt: skip
     seismograms = simulate(
         runs,
         workers,
@@ -348,12 +352,14 @@ def shot_run_waves(
     quantity: MotionQuantity,
     frame_count: int,
     stop: threading.Event | None = None,
+    workers: int = 1,
 ) -> tuple[MeshedRun, Wavefield]:
     """The run that makes shot `shot_index` (from 0) of the shots synthesize_shots makes of the same
-    arguments, made alone with its waves, `frame_count` frames of the records' `quantity`: its mesh
-    placed along the line and its waves, as synthesize_shots hands them over (the module says how).
-    ValueError for a shot the shots do not hold, and synthesize_shots' and runs.prepare's;
-    `stop`, once set, ends the run (sigpipe.running.tasks.Stopped)."""
+    arguments, made alone with its waves, `frame_count` frames of the records' `quantity`, on the
+    `workers` cores (runs.simulate): its mesh placed along the line and its waves, as
+    synthesize_shots hands them over (the module says how). ValueError for a shot the shots do not
+    hold, and synthesize_shots' and runs.prepare's; `stop`, once set, ends the run
+    (sigpipe.running.tasks.Stopped)."""
     if not 0 <= shot_index < len(source_positions_m):
         raise ValueError(
             f"shot_index must be one of the {len(source_positions_m)} shots' (from 0), got "
@@ -368,7 +374,7 @@ def shot_run_waves(
         settings,
     )
     run_index, _ = run_rows[shot_index]
-    meshed = _meshed_run(plans, run_rows, run_index, wavelet, settings)
+    meshed = _meshed_run(plans[run_index], _shot_indices(run_rows, run_index), wavelet, settings)
     run = _prepared(
         plans[run_index], meshed.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s,
         settings, Frames(frame_count=frame_count, quantity=quantity),
@@ -376,6 +382,7 @@ def shot_run_waves(
     made: list[tuple[MeshedRun, Wavefield]] = []
     simulate(
         [run],
+        workers,
         stop=stop,
         on_frames=_waves_handed(
             lambda one, waves: made.append((one, waves)),
@@ -386,6 +393,44 @@ def shot_run_waves(
         ),
     )
     return made[0]
+
+
+def _line_runs(
+    ground: ModeledGround,
+    source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
+    receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: Wavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    frames: Frames | None,
+    workers: int,
+    on_meshed: ProgressCallback | None,
+    stop: threading.Event | None,
+) -> tuple[list[RunPlan], list[tuple[int, np.ndarray]], list[MeshedRun], list[Run]]:
+    """The runs synthesize_shots makes of the same arguments: their plans and each shot's run and
+    rows (shot_runs), their meshes on the `workers` cores (meshed_runs, telling `on_meshed` and
+    hearing `stop`), and the runs prepared, dumping their wavefield as `frames` say."""
+    plans, run_rows = shot_runs(
+        ground,
+        source_positions_m,
+        source_depths_m,
+        receiver_positions_m,
+        receiver_depths_m,
+        settings,
+    )
+    meshed = meshed_runs(plans, run_rows, wavelet, settings, workers, on_meshed, stop)
+    runs = [
+        _prepared(
+            plan, run.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s, settings,
+            frames,
+        )
+        for plan, run in zip(plans, meshed, strict=True)
+    ]  # fmt: skip
+    return plans, run_rows, meshed, runs
 
 
 def _prepared(
@@ -668,23 +713,57 @@ def meshed_runs(
     run_rows: Sequence[tuple[int, np.ndarray]],
     wavelet: Wavelet,
     settings: Specfem2D,
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
 ) -> list[MeshedRun]:
     """Each run of `plans` meshed (run_mesh) and placed along the line: its shot's position, its
     source and stations where the run places them (runs.run_places), the shots it makes (those
     `run_rows`, shot_runs' for each shot, give it), whether it is folded (its plan's) and the
-    settings' absorbing boundary."""
-    return [_meshed_run(plans, run_rows, index, wavelet, settings) for index in range(len(plans))]
+    settings' absorbing boundary; meshed `workers` at once, each in a process of its own where
+    more than one (Gmsh's meshes the same as one by one), `on_progress(done, total)` told first
+    and as each is meshed. `stop`, once set, ends the meshing (the processes killed at once):
+    Stopped."""
+    check(stop)
+    shot_indices = [_shot_indices(run_rows, index) for index in range(len(plans))]
+    if on_progress is not None:
+        on_progress(0, len(plans))
+    if workers <= 1 or len(plans) <= 1:
+        meshed: list[MeshedRun] = []
+        for plan, shots in zip(plans, shot_indices, strict=True):
+            check(stop)
+            meshed.append(_meshed_run(plan, shots, wavelet, settings))
+            if on_progress is not None:
+                on_progress(len(meshed), len(plans))
+        return meshed
+    one_thread_each()  # a mesh a core
+    by_index: dict[int, MeshedRun] = {}
+    with ProcessPoolExecutor(max_workers=min(workers, len(plans))) as executor:
+        futures = {
+            executor.submit(_meshed_run, plan, shots, wavelet, settings): index
+            for index, (plan, shots) in enumerate(zip(plans, shot_indices, strict=True))
+        }
+        try:
+            for future in finished(executor, futures, stop):
+                by_index[futures[future]] = future.result()
+                if on_progress is not None:
+                    on_progress(len(by_index), len(plans))
+        except BaseException:
+            executor.shutdown(wait=False, cancel_futures=True)  # none of the others begun
+            raise
+    return [by_index[index] for index in range(len(plans))]
+
+
+def _shot_indices(run_rows: Sequence[tuple[int, np.ndarray]], index: int) -> tuple[int, ...]:
+    """The shots run `index` makes, those `run_rows` (shot_runs' for each shot) give it."""
+    return tuple(shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index)
 
 
 def _meshed_run(
-    plans: Sequence[RunPlan],
-    run_rows: Sequence[tuple[int, np.ndarray]],
-    index: int,
-    wavelet: Wavelet,
-    settings: Specfem2D,
+    plan: RunPlan, shot_indices: tuple[int, ...], wavelet: Wavelet, settings: Specfem2D
 ) -> MeshedRun:
-    """Run `index` of `plans` meshed and placed along the line (meshed_runs says how)."""
-    plan = plans[index]
+    """The run of `plan`, which makes the shots `shot_indices`, meshed and placed along the line
+    (meshed_runs says how)."""
     mesh = run_mesh(plan, wavelet, settings)
     source_m, stations_m = run_places(
         mesh, plan.source_depth_m, plan.station_positions_m, plan.station_depths_m
@@ -694,9 +773,7 @@ def _meshed_run(
         shot_position_m=plan.shot_position_m,
         source_position_m=source_m,
         station_positions_m=stations_m,
-        shot_indices=tuple(
-            shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index
-        ),
+        shot_indices=shot_indices,
         folded=plan.folded,
         absorbing_boundary=settings.absorbing_boundary,
     )

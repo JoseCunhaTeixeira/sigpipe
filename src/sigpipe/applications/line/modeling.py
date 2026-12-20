@@ -685,9 +685,11 @@ def shot_run_waves(
     shot_index: int,
     frame_count: int,
     stop: threading.Event | None = None,
+    workers: int = 1,
 ) -> tuple[MeshedRun, Wavefield]:
     """The run that makes the line's shot `shot_index` (from 0, its records' order), made alone
-    with its waves, `frame_count` frames of its records' quantity, as model_line hands them over:
+    with its waves, `frame_count` frames of its records' quantity, on the `workers` cores (a run
+    split over them with Open MPI: runs.simulate), as model_line hands them over:
     its mesh placed along the line (one of the line's meshes) and its waves over its section from
     its shot, at their times from its start (full_wave_run_waves; the shot's, at its place and time
     in its record: wavefields.shot_waves). `stop`, once set, stops it
@@ -707,6 +709,7 @@ def shot_run_waves(
         description.specfem2d,
         record.quantity,
         stop=stop,
+        workers=workers,
     )
 
 

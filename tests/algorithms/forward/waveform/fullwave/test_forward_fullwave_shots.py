@@ -4,6 +4,7 @@ record SPECFEM2D's own, delayed by its time; each run's waves with its mesh, and
 alone with its waves; a stub standing for SPECFEM2D's seismograms and dumps."""
 
 import io
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
-from sigpipe.objects.forward.mesh import MeshedRun
+from sigpipe.objects.forward.mesh import MeshedRun, RunPlan
 from sigpipe.objects.forward.modeling import AbsorbingBoundary, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
@@ -33,6 +34,7 @@ from sigpipe.objects.grounds.drawing import (
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import MotionQuantity
+from sigpipe.running.tasks import Stopped
 
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -784,6 +786,75 @@ def test_a_shots_run_alone_is_its_making_with_its_waves(
             np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET,
             QUALITY_FACTOR, PLANE_STRAIN, 2, quantity="velocity", frame_count=5,
         )  # fmt: skip
+
+
+def _fault_runs() -> tuple[list[RunPlan], list[tuple[int, np.ndarray]]]:
+    """The runs of three shots over _fault in plane strain: a run around each."""
+    return shots.shot_runs(
+        _fault(), [-2.0, 5.0, 13.0], [0.0] * 3, RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)), PLANE_STRAIN,
+    )  # fmt: skip
+
+
+def test_the_runs_meshed_on_several_cores_are_those_meshed_one_by_one() -> None:
+    plans, run_rows = _fault_runs()
+    seen: list[tuple[int, int]] = []
+
+    one_by_one = shots.meshed_runs(plans, run_rows, WAVELET, PLANE_STRAIN)
+    together = shots.meshed_runs(
+        plans, run_rows, WAVELET, PLANE_STRAIN, workers=3,
+        on_progress=lambda done, total: seen.append((done, total)),
+    )  # fmt: skip
+
+    assert len(plans) == 3
+    assert seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
+    for alone, pooled, plan in zip(one_by_one, together, plans, strict=True):
+        assert alone.shot_indices == pooled.shot_indices
+        np.testing.assert_array_equal(alone.mesh.node_positions_m, pooled.mesh.node_positions_m)
+        np.testing.assert_array_equal(alone.mesh.element_nodes, pooled.mesh.element_nodes)
+        keys = [
+            shots._prepared(  # pyright: ignore[reportPrivateUsage]
+                plan, meshed.mesh, WAVELET, QUALITY_FACTOR, SAMPLING_FREQUENCY_HZ, 0.5,
+                PLANE_STRAIN, None,
+            ).key
+            for meshed in (alone, pooled)
+        ]  # fmt: skip
+        assert keys[0] == keys[1]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_stop_set_before_the_meshing_meshes_nothing(workers: int) -> None:
+    plans, run_rows = _fault_runs()
+    stop = threading.Event()
+    stop.set()
+    seen: list[tuple[int, int]] = []
+
+    with pytest.raises(Stopped):
+        shots.meshed_runs(
+            plans, run_rows, WAVELET, PLANE_STRAIN, workers=workers,
+            on_progress=lambda done, total: seen.append((done, total)), stop=stop,
+        )  # fmt: skip
+
+    assert seen == []
+
+
+@pytest.mark.usefixtures("specfem_runs")
+def test_a_shots_waves_take_the_cores_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[int] = []
+    stub = shots.simulate  # specfem_runs'
+
+    def simulate(given: list[runs.Run], workers: int = 1, **rest: object) -> list[np.ndarray]:
+        asked.append(workers)
+        return stub(given, workers, **rest)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(shots, "simulate", simulate)
+    shots.shot_run_waves(
+        _flat(), [-2.0, 13.0], [0.0, 0.0], RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
+        PLANE_STRAIN, 1, quantity="velocity", frame_count=5, workers=6,
+    )  # fmt: skip
+
+    assert asked == [6]
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:
