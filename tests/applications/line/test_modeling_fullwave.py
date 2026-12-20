@@ -35,11 +35,12 @@ from sigpipe.applications.line.modeling import (
     read_line_files,
     shot_run_waves,
     shot_times_s,
+    time_line,
     write_line,
 )
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.modeling import MakingTime, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
 from sigpipe.running.tasks import ProgressCallback, Stopped, threaded
@@ -231,6 +232,44 @@ def test_a_stop_set_before_stops_the_line() -> None:
 def test_a_line_without_receivers_or_shots_is_not_made(changes: dict[str, Any], said: str) -> None:
     with pytest.raises(ValueError, match=said):
         model_line(changed(FIVE, **changes), workers=1)
+
+
+def test_a_line_is_timed_on_the_runs_model_line_makes(
+    specfem_runs: list[runs.Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timed: list[runs.Run] = []
+
+    def time_runs(
+        given: list[runs.Run],
+        workers: int = 1,
+        on_progress: ProgressCallback | None = None,  # noqa: ARG001
+        stop: threading.Event | None = None,  # noqa: ARG001
+    ) -> MakingTime:
+        timed.extend(given)
+        return runs.making_time(workers, len(given), 0, [])
+
+    monkeypatch.setattr(shots, "time_runs", time_runs)
+
+    making = time_line(FIVE, 2, frame_count=4)
+    model_line(FIVE, 2, frame_count=4, on_waves=lambda _run, _waves: None)
+
+    assert [run.key for run in timed] == [run.key for run in specfem_runs]
+    assert (making.cores, making.run_count) == (2, 5)
+    assert making.preparing_s > 0.0 and making.seconds == making.preparing_s
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        pytest.param({"receivers": None}, "Place the receivers first", id="no receivers"),
+        pytest.param({"shots": Shots(positions_m=())}, "Place a shot first", id="no shot"),
+    ],
+)
+def test_a_line_without_receivers_or_shots_is_refused_its_time_as_its_making(
+    changes: dict[str, Any], said: str
+) -> None:
+    with pytest.raises(ValueError, match=said):
+        time_line(changed(FIVE, **changes), 1)
 
 
 def test_a_stop_set_midway_stops_the_line_before_its_last_runs(

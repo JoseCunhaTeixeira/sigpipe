@@ -10,7 +10,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from sigpipe.objects.model import Finite, Model, Positive
+from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 from sigpipe.objects.records.stream import MotionQuantity
 
 # Each motion a record holds (MotionQuantity), its order of derivative in time of the ground's
@@ -196,3 +196,32 @@ class Programs(Model):
             "--volume", f"{run_folder}:/run", "--workdir", "/run", *gpus, str(self.image),
             *launched, program,
         ]  # fmt: skip
+
+
+class MakingRound(Model):
+    """A round of a line's making as tried (runs.time_runs): the processes of each of the runs it
+    makes together (`processes`: one each in a round of runs a core each), how many such rounds the
+    making holds (`round_count`), a run's start (`start_s`: its mesher, its solver's preparing,
+    from its launch to its first step) and a time step (`step_s`, the round's runs made at once),
+    and a run's steps (`step_count`)."""
+
+    processes: tuple[int, ...] = Field(min_length=1)
+    round_count: int = Field(ge=1)
+    start_s: NonNegative
+    step_s: NonNegative
+    step_count: int = Field(ge=1)
+
+
+class MakingTime(Model):
+    """How long a line's making takes on its `cores` (runs.time_runs, shots.time_shots): its runs
+    to make (`run_count`) and read from the cache (`kept_count`), the time meshing them and
+    writing their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole
+    (`seconds`: the preparing, then each round's runs, their start and steps, round after round;
+    runs.making_time's)."""
+
+    cores: int = Field(ge=1)
+    run_count: int = Field(ge=0)
+    kept_count: int = Field(ge=0)
+    preparing_s: NonNegative
+    rounds: tuple[MakingRound, ...]
+    seconds: NonNegative

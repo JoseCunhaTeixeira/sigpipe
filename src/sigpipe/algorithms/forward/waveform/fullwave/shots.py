@@ -48,6 +48,7 @@ model, active shots only.
 
 import math
 import threading
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 
@@ -60,11 +61,14 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     side_mesh,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import (
+    MAX_TRIAL_COUNT,
     Frames,
     Run,
+    making_time,
     prepare,
     run_places,
     simulate,
+    time_runs,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.wavefields import run_wavefield
 from sigpipe.algorithms.grounds.regions import boundaries
@@ -75,6 +79,7 @@ from sigpipe.objects.forward.mesh import Mesh, MeshedRun, MeshLayout, RunPlan
 from sigpipe.objects.forward.modeling import (
     MIRROR_SIGNS,
     TIME_DERIVATIVE_ORDERS,
+    MakingTime,
     SourceType,
     Specfem2D,
 )
@@ -334,6 +339,61 @@ def synthesize_shots(
         )
     ]
     return records, meshed
+
+
+def time_shots(
+    ground: ModeledGround,
+    source_positions_m: Sequence[float],
+    source_depths_m: Sequence[float],
+    receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
+    sampling_frequency_hz: float,
+    duration_s: float,
+    wavelet: Wavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    *,
+    quantity: MotionQuantity,
+    frame_count: int | None = None,
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> MakingTime:
+    """How long synthesize_shots takes to make the shots of the same arguments (their waves'
+    `frame_count` frames where given) on the `workers` cores: their runs meshed and prepared as it
+    does them, timed (the making's preparing), then their making tried (runs.time_runs);
+    `on_progress(done, total)` told over the meshes (the trials yet to come counted at their
+    most, MAX_TRIAL_COUNT), then the trials. `stop`, once set, ends it: Stopped."""
+
+    def meshed(done: int, total: int) -> None:
+        if on_progress is not None:
+            on_progress(done, total + MAX_TRIAL_COUNT)
+
+    started_s = time.perf_counter()
+    plans, _, _, runs = _line_runs(
+        ground,
+        source_positions_m,
+        source_depths_m,
+        receiver_positions_m,
+        receiver_depths_m,
+        sampling_frequency_hz,
+        duration_s,
+        wavelet,
+        quality_factor,
+        settings,
+        None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity),
+        workers,
+        meshed,
+        stop,
+    )
+    preparing_s = time.perf_counter() - started_s
+
+    def tried(done: int, total: int) -> None:
+        if on_progress is not None:
+            on_progress(len(plans) + done, len(plans) + total)
+
+    timed = time_runs(runs, workers, tried, stop)
+    return making_time(timed.cores, timed.run_count, timed.kept_count, timed.rounds, preparing_s)
 
 
 def shot_run_waves(

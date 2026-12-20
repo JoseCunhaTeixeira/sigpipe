@@ -71,13 +71,17 @@ again, then on one process, warned."""
 import hashlib
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 from pydantic import Field
@@ -94,6 +98,8 @@ from sigpipe.objects.forward.modeling import (
     MPI_ROOT_ENVIRONMENT,
     MPIRUN,
     TIME_DERIVATIVE_ORDERS,
+    MakingRound,
+    MakingTime,
     ParFileEntry,
     Programs,
     Specfem2D,
@@ -148,6 +154,15 @@ _MESHER, _SOLVER = PROGRAMS
 _PARTITION_FILE = "OUTPUT_FILES/mesh_partition_number.vtk"
 # What the solver's log says of each time step it reports, then its number.
 _STEP_LINE = "Time step number"
+# A time step the solver reports, then its clock: the seconds since its time loop began.
+_STEP_CLOCK = re.compile(
+    rf"{_STEP_LINE}\s+(\d+).*?Elapsed time in seconds\s*=\s*([0-9.EeDd+-]+)", re.DOTALL
+)
+# The steps a trial of a making runs (the run's, where fewer), how often its solver reports one,
+# and the most layouts a making's trials try (its rounds a core each, then its last).
+TRIAL_STEP_COUNT = 320
+TRIAL_INFO_STEP_COUNT = 64
+MAX_TRIAL_COUNT = 2
 # The most the runs kept keep of frames, together (bytes).
 MAX_KEPT_FRAMES_BYTES = 2 * 1_024**3
 # The lock each call holds on the runs kept, beside them in the cache.
@@ -630,9 +645,7 @@ def simulate(
     runs going and begins no other (their folders removed), nor any frames' handing over:
     Stopped."""
     programs = find_programs()
-    lock_path = cache_folder() / _LOCK_NAME
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+b") as lock:
+    with _cache_lock() as lock:
         lock_file(lock, shared=True)  # no call trims the cache while this one reads it
         try:
             seismograms, own = _simulated(runs, programs, workers, on_progress, stop, on_frames)
@@ -647,6 +660,15 @@ def simulate(
         finally:
             unlock_file(lock)
     return seismograms
+
+
+@contextmanager
+def _cache_lock() -> Generator[BinaryIO]:
+    """The file each call locks to read and trim the runs kept, beside them in the cache, open."""
+    lock_path = cache_folder() / _LOCK_NAME
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock:
+        yield lock
 
 
 def _simulated(
@@ -704,6 +726,69 @@ def _simulated(
     return seismograms, {_frames_path(path) for path in kept_paths.values()}
 
 
+def time_runs(
+    runs: Sequence[Run],
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> MakingTime:
+    """How long simulate takes to make `runs` on the `workers` cores, those it reads from the
+    cache left out: its rounds (shared_cores'; at most MAX_TRIAL_COUNT layouts) each tried once,
+    as many copies at once as the round makes runs, each on its processes, of the first run to make
+    cut to a few hundred steps (_trial), its start timed from its launch and its steps by
+    SPECFEM2D's own clock (_step_clock); `on_progress(done, total)` told first and as each layout
+    is tried. `stop`, once set, ends the trials (their folders removed): Stopped. RuntimeError
+    where SPECFEM2D fails, or tells no step."""
+    programs = find_programs()
+    unique_runs = {run.key: run for run in runs}
+    kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
+    with _cache_lock() as lock:
+        lock_file(lock, shared=True)  # no call trims the cache while this one reads it
+        try:
+            missing_runs = _missing(unique_runs, kept_paths)
+        finally:
+            unlock_file(lock)
+    layouts = _layouts(len(missing_runs), workers, _split(missing_runs, programs))
+    if on_progress is not None:
+        on_progress(0, len(layouts))
+    rounds: list[MakingRound] = []
+    for processes, round_count in layouts:
+        start_s, step_s = _tried(_trial(missing_runs[0]), programs, processes, stop)
+        rounds.append(
+            MakingRound(
+                processes=processes,
+                round_count=round_count,
+                start_s=start_s,
+                step_s=step_s,
+                step_count=_step_entry(missing_runs[0], "NSTEP"),
+            )
+        )
+        if on_progress is not None:
+            on_progress(len(rounds), len(layouts))
+    return making_time(workers, len(missing_runs), len(unique_runs) - len(missing_runs), rounds)
+
+
+def making_time(
+    cores: int,
+    run_count: int,
+    kept_count: int,
+    rounds: Sequence[MakingRound],
+    preparing_s: float = 0.0,
+) -> MakingTime:
+    """The making of `run_count` runs (`kept_count` more read from the cache) on `cores`, its
+    `rounds` as tried after `preparing_s` preparing them: the preparing, then each round's runs,
+    their start and their steps, round after round."""
+    return MakingTime(
+        cores=cores,
+        run_count=run_count,
+        kept_count=kept_count,
+        preparing_s=preparing_s,
+        rounds=tuple(rounds),
+        seconds=preparing_s
+        + sum(made.round_count * (made.start_s + made.step_count * made.step_s) for made in rounds),
+    )
+
+
 def shared_cores(run_count: int, cores: int, split: bool) -> tuple[int, tuple[int, ...]]:
     """How `run_count` runs share `cores`: the runs made a core each, `cores` at once, in rounds,
     then the processes of each run of the last round, made together once those are, where `split`
@@ -734,6 +819,88 @@ def _split(runs: Sequence[Run], programs: Programs) -> bool:
     """Whether `programs` split `runs` over the cores: a build with Open MPI, none of the runs on
     its GPU."""
     return programs.mpi and not any(_on_gpu(run, programs) for run in runs)
+
+
+def _layouts(run_count: int, cores: int, split: bool) -> list[tuple[tuple[int, ...], int]]:
+    """The layouts simulate makes `run_count` runs in on `cores` (shared_cores): each's runs'
+    processes, made together, and how many rounds it makes so; its full rounds of a core each,
+    then the part of one left, or the last round split over the cores."""
+    pooled_count, last_processes = shared_cores(run_count, cores, split)
+    full_count, part_count = divmod(pooled_count, cores)
+    layouts: list[tuple[tuple[int, ...], int]] = []
+    if full_count:
+        layouts.append(((1,) * cores, full_count))
+    if part_count:
+        layouts.append(((1,) * part_count, 1))
+    if last_processes:
+        layouts.append((last_processes, 1))
+    return layouts
+
+
+def _tried(
+    trial: Run, programs: Programs, processes: tuple[int, ...], stop: threading.Event | None
+) -> tuple[float, float]:
+    """A run's start and a time step (s) as `trial` takes them made `len(processes)` at once, each
+    on its processes (_in_scratch): the slowest copy's."""
+
+    def timed(copy_processes: int) -> tuple[float, float]:
+        started_s = time.perf_counter()
+        clock = _in_scratch(trial, programs, stop, _step_clock, copy_processes)
+        wall_s = time.perf_counter() - started_s
+        (first_step, first_s), (last_step, last_s) = clock[0], clock[-1]
+        step_s = (
+            last_s / last_step
+            if last_step == first_step
+            else (last_s - first_s) / (last_step - first_step)
+        )
+        return max(0.0, wall_s - last_step * step_s), step_s
+
+    copies = threaded(timed, processes, len(processes), None, stop)
+    return max(start_s for start_s, _ in copies), max(step_s for _, step_s in copies)
+
+
+def _trial(run: Run) -> Run:
+    """A trial of `run`'s making: its first TRIAL_STEP_COUNT steps (a whole number of its
+    samples; all of them where fewer), reported every TRIAL_INFO_STEP_COUNT, without dumps."""
+    steps_in_sample = _step_entry(run, "NTSTEP_BETWEEN_OUTPUT_SAMPLE")
+    step_count = min(
+        _step_entry(run, "NSTEP"), -(-TRIAL_STEP_COUNT // steps_in_sample) * steps_in_sample
+    )
+    par_file = _written(
+        run.files["DATA/Par_file"].decode(),
+        [
+            ("NSTEP", step_count),
+            ("NTSTEP_BETWEEN_OUTPUT_SEISMOS", step_count),
+            ("NTSTEP_BETWEEN_OUTPUT_INFO", TRIAL_INFO_STEP_COUNT),
+            ("output_wavefield_dumps", False),
+        ],
+    )
+    return run.replace(
+        files={**run.files, "DATA/Par_file": par_file.encode()},
+        sample_count=step_count // steps_in_sample,
+        frame_steps=(),
+    )
+
+
+def _step_entry(run: Run, name: str) -> int:
+    """The step count `run`'s Par_file gives `name` (prepare writes it)."""
+    found = re.search(rf"^{name}\s*=\s*(\d+)", run.files["DATA/Par_file"].decode(), re.MULTILINE)
+    if found is None:
+        raise ValueError(f"The run's Par_file gives no {name}.")
+    return int(found.group(1))
+
+
+def _step_clock(folder: Path) -> list[tuple[int, float]]:
+    """The time steps SPECFEM2D's solver reported in `folder`, each with its clock (s since its
+    time loop began), in order. RuntimeError where it reported none."""
+    log = (folder / f"{_SOLVER}.log").read_text(errors="replace")
+    clock = [
+        (int(step), float(seconds.replace("D", "E").replace("d", "e")))
+        for step, seconds in _STEP_CLOCK.findall(log)
+    ]
+    if not clock:
+        raise RuntimeError(f"SPECFEM2D's {_SOLVER} told no time step in {folder}.")
+    return clock
 
 
 def _on_gpu(run: Run, programs: Programs) -> bool:

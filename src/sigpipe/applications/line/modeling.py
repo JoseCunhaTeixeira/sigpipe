@@ -73,6 +73,8 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
 from sigpipe.algorithms.forward.waveform.fullwave.shots import (
     full_wave_run_waves,
     full_wave_shots,
+    shot_places,
+    time_shots,
 )
 from sigpipe.algorithms.forward.waveform.noises import SPIKE_STRENGTH, drawn_bad_traces
 from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
@@ -85,7 +87,7 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acq
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.modeling import MakingTime, Specfem2D
 from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
@@ -677,6 +679,40 @@ def model_line(
         ),
         meshes=tuple(meshes),
         files=files,
+    )
+
+
+def time_line(
+    description: LineDescription,
+    workers: int,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+    *,
+    frame_count: int | None = None,
+) -> MakingTime:
+    """How long model_line takes to make the line `description` describes on the `workers` cores,
+    its runs' waves `frame_count` frames where given (shots.time_shots, on the runs model_line
+    makes): its runs meshed, then their making tried; `on_progress(done, total)` told over both.
+    `stop`, once set, stops it (sigpipe.running.tasks.Stopped). ValueError as model_line's for a
+    line that lacks its receivers or a shot, or that the physics refuses."""
+    missing = unplaced(description)
+    if missing is not None:
+        raise ValueError(missing)
+    ground = described_ground(description)
+    record = description.record
+    return time_shots(
+        ground,
+        *shot_places(ground, line_acquisitions(description, ground)),
+        record.sampling_frequency_hz,
+        record.duration_s,
+        description.source.wavelet,
+        description.quality_factor,
+        description.specfem2d,
+        quantity=record.quantity,
+        frame_count=frame_count,
+        workers=workers,
+        on_progress=on_progress,
+        stop=stop,
     )
 
 

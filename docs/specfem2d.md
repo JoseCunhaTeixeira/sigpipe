@@ -97,10 +97,11 @@ It is made into a profile by three calls, as PAC's Modeling page makes its lines
 ```python
 from pathlib import Path
 
-from sigpipe.applications.line.modeling import model_line, read_description, write_line
+from sigpipe.applications.line.modeling import model_line, read_description, time_line, write_line
 
 description = read_description(Path("line.yaml"))  # the files it names read beside it
-line = model_line(description, workers=4)  # each shot SPECFEM2D's, 4 runs at once
+print(f"{time_line(description, workers=4).seconds:.0f} s")  # how long it takes on 4 cores
+line = model_line(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
 write_line(line, Path("lines/my_line"))  # a new or empty folder
 ```
 
@@ -109,6 +110,16 @@ The folder holds the profile its records make (`read_profile` reads it), the des
 out, each bad trace), a copy of each file the description names (`model/`) and each run's mesh
 (`meshes/`): all that makes the line again. `model_line`
 takes `on_progress` (told the runs done of their total) and `stop` (an event that stops it).
+
+A line's runs share the cores given (`workers`): its shots are meshed that many at once, and its
+runs made a core each, as many at once as cores, in rounds. Where SPECFEM2D is built with Open MPI
+(`python -m sigpipe.specfem2d check` says it), the runs past the last full round are split over
+the cores instead, each on its share of them (13 runs on 11 cores: 11 a core each, then two runs
+on 6 and 5; 6 runs on 11 cores: five on 2, one on 1): fewer runs than cores still take every core.
+A split run's records are one process's to float32's last digits. `time_line` says how long
+`model_line` takes on the cores given, before making it: it meshes the shots, then tries each
+round's layout for a few hundred steps, reading SPECFEM2D's own clock, and leaves out the runs kept
+(`MakingTime`: the meshing's time, each round's, and the whole).
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another

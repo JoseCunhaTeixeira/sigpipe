@@ -1184,6 +1184,169 @@ def test_a_cuda_build_running_on_its_gpu_does_not_split(
     assert (tmp_path / "ran.log").read_text() == "GPU_MODE = .true.\n"
 
 
+# A solver standing for SPECFEM2D's telling its time steps as SPECFEM2D does (its fifth, every
+# NTSTEP_BETWEEN_OUTPUT_INFO, its last), each STEP_S after the one before, then writing its
+# seismograms (zeros); its Par_file appended to LOG.
+_CLOCKED = """#!/usr/bin/env python3
+import array, re
+par_file = open("DATA/Par_file").read()
+def entry(name):
+    return int(re.search(rf"^{name} = (\\d+)", par_file, re.M).group(1))
+step_count, info_steps = entry("NSTEP"), entry("NTSTEP_BETWEEN_OUTPUT_INFO")
+for step in range(1, step_count + 1):
+    if step == 5 or step % info_steps == 0 or step == step_count:
+        print(f"Time step number {step:7d}   t = {step * 1e-4:9.4f} s out of {step_count:7d}")
+        print(f" Elapsed time in seconds =    {STEP_S * step!r}")
+        print(" Mean elapsed time per time step in seconds =    0.5")
+station_count = len(open("DATA/STATIONS").readlines())
+sample_count = step_count // entry("NTSTEP_BETWEEN_OUTPUT_SAMPLE")
+with open("OUTPUT_FILES/Uz_file_single_d.bin", "wb") as out:
+    array.array("f", [0.0] * (station_count * sample_count)).tofile(out)
+open(LOG, "a").write(par_file + "=====\\n")
+"""
+# The time a step takes as the clocked solver tells it (s), and how near a trial reads it.
+CLOCKED_STEP_S = 0.01
+STEP_MARGIN_S = 1e-9
+
+
+def _clocked(folder: Path, log: Path) -> None:
+    """The solver in `folder` (an executable already) telling its steps (_CLOCKED)."""
+    solver = _CLOCKED.replace("STEP_S", repr(CLOCKED_STEP_S)).replace("LOG", repr(str(log)))
+    (folder / "xspecfem2D").write_text(solver)
+
+
+def _par_files(log: Path) -> list[dict[str, str]]:
+    """The entries of each Par_file the clocked solver ran, in order."""
+    return [
+        {
+            row.split("=")[0].strip(): row.split("=", 1)[1].strip()
+            for row in text.splitlines()
+            if "=" in row
+        }
+        for text in log.read_text().split("=====\n")
+        if text
+    ]
+
+
+def _step_count(run: runs.Run) -> int:
+    """The time steps `run` takes (its Par_file's NSTEP)."""
+    return int(_par_file_entries(run)["NSTEP"])
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_trial_runs_a_few_hundred_steps_of_its_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run(frames=FRAMES)
+    steps_in_sample = int(_par_file_entries(run)["NTSTEP_BETWEEN_OUTPUT_SAMPLE"])
+    _clocked(_specfem2d(tmp_path / "bin", monkeypatch), tmp_path / "ran.log")
+
+    timed = runs.time_runs([run])
+
+    (tried,) = _par_files(tmp_path / "ran.log")
+    trial_step_count = -(-runs.TRIAL_STEP_COUNT // steps_in_sample) * steps_in_sample
+    assert trial_step_count < _step_count(run)
+    assert tried["NSTEP"] == tried["NTSTEP_BETWEEN_OUTPUT_SEISMOS"] == str(trial_step_count)
+    assert tried["NTSTEP_BETWEEN_OUTPUT_INFO"] == str(runs.TRIAL_INFO_STEP_COUNT)
+    assert tried["output_wavefield_dumps"] == ".false."
+    (made,) = timed.rounds
+    assert made.step_count == _step_count(run)
+    assert not any((runs.cache_folder() / "runs").rglob("*.npy"))  # a trial is not kept
+
+
+@pytest.mark.usefixtures("cache_folder")
+@pytest.mark.parametrize("mpi", [False, True], ids=["serial", "mpi"])
+def test_the_making_time_is_its_rounds_as_tried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mpi: bool
+) -> None:
+    # Without Open MPI, three runs on two cores are a round of two then one of one; with it, the
+    # third split over both cores.
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path, TESTED | {"mpi": mpi})
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    _clocked(folder, tmp_path / "ran.log")
+    given = [_run(quality_factor=quality_factor) for quality_factor in (20.0, 30.0, 40.0)]
+    seen: list[tuple[int, int]] = []
+
+    timed = runs.time_runs(given, 2, lambda done, total: seen.append((done, total)))
+
+    assert [(made.processes, made.round_count) for made in timed.rounds] == [
+        ((1, 1), 1),
+        ((2,) if mpi else (1,), 1),
+    ]
+    for made in timed.rounds:
+        assert abs(made.step_s - CLOCKED_STEP_S) < STEP_MARGIN_S
+        assert made.step_count == _step_count(given[0])
+        assert made.start_s >= 0.0
+    assert (timed.cores, timed.run_count, timed.kept_count) == (2, 3, 0)
+    expected_s = sum(
+        made.round_count * (made.start_s + made.step_count * made.step_s) for made in timed.rounds
+    )
+    assert abs(timed.seconds - expected_s) < STEP_MARGIN_S
+    assert seen == [(0, 2), (1, 2), (2, 2)]
+    assert (_launches(launched) == [1, 1, 2]) if mpi else not launched.exists()
+    assert not any((runs.cache_folder() / "scratch").iterdir())
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_runs_kept_are_left_out_of_the_making_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept, other = _run(), _run(quality_factor=20.0)
+    folder = _specfem2d(tmp_path / "bin", monkeypatch)
+    _clocked(folder, tmp_path / "kept.log")
+    runs.simulate([kept])
+    _clocked(folder, tmp_path / "ran.log")
+
+    timed = runs.time_runs([kept, other], 2)
+
+    assert (timed.run_count, timed.kept_count) == (1, 1)
+    ((tried,),) = [_par_files(tmp_path / "ran.log")]
+    assert tried["nbmodels"] == _par_file_entries(other)["nbmodels"]
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_line_all_kept_takes_no_trial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _run()
+    folder = _specfem2d(tmp_path / "bin", monkeypatch)
+    _clocked(folder, tmp_path / "kept.log")
+    runs.simulate([run])
+    _clocked(folder, tmp_path / "ran.log")
+
+    timed = runs.time_runs([run, run], 4)
+
+    assert (timed.rounds, timed.run_count, timed.kept_count, timed.seconds) == ((), 0, 1, 0.0)
+    assert not (tmp_path / "ran.log").exists()
+
+
+def test_a_stop_ends_the_trials_and_leaves_nothing(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable(_specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", "sleep 30")
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    started = time.perf_counter()
+
+    with pytest.raises(Stopped):
+        runs.time_runs([_run(), _run(quality_factor=20.0)], 2, stop=stop)
+
+    assert time.perf_counter() - started < 10
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+@pytest.mark.usefixtures("cache_folder")
+def test_a_solver_telling_no_step_is_refused_its_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    executable(
+        _specfem2d(tmp_path / "bin", monkeypatch) / "xspecfem2D", _solver(run, tmp_path / "ran.log")
+    )
+
+    with pytest.raises(RuntimeError, match="told no time step"):
+        runs.time_runs([run])
+
+
 # A solver standing for SPECFEM2D's: each station's record decays as exp(-i/50), plus, where
 # GROWS, a tail growing to 1 at its end (a C-PML's instability), and where ECHO, a late echo
 # three quarters of the way and a weaker one in its last tenth, after a quiet one.

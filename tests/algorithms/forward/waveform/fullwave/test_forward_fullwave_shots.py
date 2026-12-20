@@ -20,7 +20,7 @@ from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun, RunPlan
-from sigpipe.objects.forward.modeling import AbsorbingBoundary, SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import AbsorbingBoundary, MakingTime, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
 from sigpipe.objects.grounds.drawing import (
@@ -34,7 +34,7 @@ from sigpipe.objects.grounds.drawing import (
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import MotionQuantity
-from sigpipe.running.tasks import Stopped
+from sigpipe.running.tasks import ProgressCallback, Stopped
 
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -855,6 +855,33 @@ def test_a_shots_waves_take_the_cores_given(monkeypatch: pytest.MonkeyPatch) -> 
     )  # fmt: skip
 
     assert asked == [6]
+
+
+def test_a_lines_making_time_holds_its_meshing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def time_runs(
+        given: list[runs.Run],
+        workers: int = 1,
+        on_progress: ProgressCallback | None = None,
+        stop: threading.Event | None = None,  # noqa: ARG001
+    ) -> MakingTime:
+        assert on_progress is not None
+        on_progress(0, 1)
+        on_progress(1, 1)
+        return runs.making_time(workers, len(given), 0, [])
+
+    monkeypatch.setattr(shots, "time_runs", time_runs)
+    seen: list[tuple[int, int]] = []
+
+    making = shots.time_shots(
+        _fault(), [-2.0, 5.0, 13.0], [0.0] * 3, RECEIVER_POSITIONS_M,
+        np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
+        PLANE_STRAIN, quantity="displacement", workers=2,
+        on_progress=lambda done, total: seen.append((done, total)),
+    )  # fmt: skip
+
+    assert (making.cores, making.run_count, making.kept_count) == (2, 3, 0)
+    assert making.preparing_s > 0.0 and making.seconds == making.preparing_s
+    assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:
