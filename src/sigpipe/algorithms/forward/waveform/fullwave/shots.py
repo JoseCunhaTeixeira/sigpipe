@@ -284,11 +284,11 @@ def synthesize_shots(
     at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
     damped by `quality_factor` (None: elastic; runs.prepare), their runs made on the `workers`
     cores, their progress told and a stop heard (runs.simulate); and their runs' meshes, each
-    meshed once, on the `workers` cores too (meshed_runs). Where `frame_count` is given, each run's waves, that many frames of the records'
-    `quantity`, handed to `on_waves(run, waves)` with its mesh once the runs are made (the module
-    says how; the stop heard between them). ValueError before any run for an axisymmetric
-    geometry on a ground that changes along the line, and for a frame count without on_waves or
-    on_waves without one."""
+    meshed once, on the `workers` cores too (meshed_runs). Where `frame_count` is given, each
+    run's waves, that many frames of the records' `quantity`, handed to `on_waves(run, waves)`
+    with its mesh once the runs are made (the module says how; the stop heard between them).
+    ValueError before any run for an axisymmetric geometry on a ground that changes along the
+    line, and for a frame count without on_waves or on_waves without one."""
     if (frame_count is None) != (on_waves is None):
         raise ValueError(
             "Waves are asked with frame_count and on_waves together: give both, or neither"

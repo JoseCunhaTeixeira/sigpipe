@@ -216,12 +216,12 @@ class MakingTime(Model):
     """How long a line's making takes on its `cores` (runs.time_runs, shots.time_shots): its runs
     to make (`run_count`) and read from the cache (`kept_count`), the time meshing them and
     writing their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole
-    (`seconds`: the preparing, then each round's runs, their start and steps, round after round;
-    runs.making_time's)."""
+    (`duration_s`: the preparing, then each round's runs, their start and steps, round after
+    round; runs.making_time's)."""
 
     cores: int = Field(ge=1)
     run_count: int = Field(ge=0)
     kept_count: int = Field(ge=0)
     preparing_s: NonNegative
     rounds: tuple[MakingRound, ...]
-    seconds: NonNegative
+    duration_s: NonNegative

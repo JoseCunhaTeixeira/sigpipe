@@ -1,22 +1,31 @@
 """SPECFEM2D's runs split over several processes (runs: a build with Open MPI), by SPECFEM2D
 itself (slow; skipped without it, or where it is built without Open MPI): a split run records and
 dumps what one process does, to float32's last digits (a one-process run's dumps cut to its points,
-SPECFEM2D padding them there), and a split run's trial times it."""
+SPECFEM2D padding them there), under C-PML, under Stacey's edges damped and axisymmetric, and a
+split run's trial times it. Each run split is made split: one made on one process (stopped at its
+start twice: runs._executed) fails them, so none is under C-PML damped, whose start SPECFEM2D can
+stop."""
 
 from pathlib import Path
 
 import numpy as np
 import pytest
 from layered_grounds import layered
-from specfem2d_settings import PLANE_STRAIN
+from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import mesh, programs, runs
+from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
 
-pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("specfem2d_cache")]
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.usefixtures("specfem2d_cache"),
+    pytest.mark.filterwarnings("error:SPECFEM2D stopped at its start"),
+]
 
 SAMPLING_FREQUENCY_HZ = 1_000.0
 QUALITY_FACTOR = 30.0
+STACEY = PLANE_STRAIN.replace(absorbing_boundary="stacey")
 WAVELET = BandWavelet(min_frequency_hz=5.0, max_frequency_hz=50.0)
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -41,27 +50,33 @@ def open_mpi() -> None:
         pytest.skip("SPECFEM2D is built without Open MPI")
 
 
-def _run() -> runs.Run:
-    """A shot over LAYER in plane strain under C-PML, damped, its waves (displacement) dumped."""
-    section = mesh.section_mesh(
+def _run(settings: Specfem2D = PLANE_STRAIN, quality_factor: float | None = None) -> runs.Run:
+    """A shot over LAYER by `settings` (C-PML: PLANE_STRAIN; in plane strain the stations of its
+    section, axisymmetric those of one side), damped by `quality_factor` (None: elastic), its waves
+    (displacement) dumped."""
+    axisymmetric = settings.geometry == "axisymmetric"
+    station_positions_m = (
+        STATION_POSITIONS_M[STATION_POSITIONS_M > 0.0] if axisymmetric else STATION_POSITIONS_M
+    )
+    places = (
         LAYER,
         0.0,
         0.0,
-        STATION_POSITIONS_M,
-        np.zeros(STATION_POSITIONS_M.size),
+        station_positions_m,
+        np.zeros(station_positions_m.size),
         WAVELET.highest_frequency_hz,
         WAVELET.min_frequency_hz,
     )
     return runs.prepare(
-        section,
+        mesh.side_mesh(*places) if axisymmetric else mesh.section_mesh(*places),
         0.0,
-        STATION_POSITIONS_M,
-        np.zeros(STATION_POSITIONS_M.size),
+        station_positions_m,
+        np.zeros(station_positions_m.size),
         WAVELET,
-        QUALITY_FACTOR,
+        quality_factor,
         SAMPLING_FREQUENCY_HZ,
         0.4,
-        PLANE_STRAIN,
+        settings,
         runs.Frames(frame_count=4, quantity="displacement"),
     )
 
@@ -81,10 +96,18 @@ def _made(
     return record, points_m, frames[:, first]
 
 
+@pytest.mark.parametrize(
+    ("settings", "quality_factor"),
+    [(PLANE_STRAIN, None), (STACEY, QUALITY_FACTOR), (AXISYMMETRIC, None)],
+    ids=["c-pml", "stacey-damped", "axisymmetric"],
+)
 def test_a_run_split_over_two_processes_records_what_one_process_does(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Specfem2D,
+    quality_factor: float | None,
 ) -> None:
-    run = _run()
+    run = _run(settings, quality_factor)
 
     record, points_m, frames = _made(run, 1, tmp_path / "one", monkeypatch)
     split_record, split_points_m, split_frames = _made(run, 2, tmp_path / "two", monkeypatch)

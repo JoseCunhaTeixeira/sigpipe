@@ -1282,7 +1282,7 @@ def test_the_making_time_is_its_rounds_as_tried(
     expected_s = sum(
         made.round_count * (made.start_s + made.step_count * made.step_s) for made in timed.rounds
     )
-    assert abs(timed.seconds - expected_s) < STEP_MARGIN_S
+    assert abs(timed.duration_s - expected_s) < STEP_MARGIN_S
     assert seen == [(0, 2), (1, 2), (2, 2)]
     assert (_launches(launched) == [1, 1, 2]) if mpi else not launched.exists()
     assert not any((runs.cache_folder() / "scratch").iterdir())
@@ -1315,7 +1315,8 @@ def test_a_line_all_kept_takes_no_trial(tmp_path: Path, monkeypatch: pytest.Monk
 
     timed = runs.time_runs([run, run], 4)
 
-    assert (timed.rounds, timed.run_count, timed.kept_count, timed.seconds) == ((), 0, 1, 0.0)
+    assert (timed.rounds, timed.run_count, timed.kept_count) == ((), 0, 1)
+    assert abs(timed.duration_s) < STEP_MARGIN_S
     assert not (tmp_path / "ran.log").exists()
 
 
@@ -1451,6 +1452,36 @@ def test_an_mpi_builds_dumps_are_kept_without_their_padding(
     steps = np.array(framed.frame_steps)[:, None]
     np.testing.assert_array_equal(frames[:, :, 0], steps + np.array(rows))
     np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, len(rows), axis=1))
+
+
+# _PADDED_DUMPS stopping at its start where split (no time step said), as SPECFEM2D's C-PML with
+# attenuation can.
+_PADDED_DUMPS_ON_ONE = _PADDED_DUMPS.replace(
+    "step_count, steps_between =",
+    'if entry("NPROC") > 1:\n    raise SystemExit("Floating-point exception")\n'
+    "step_count, steps_between =",
+)
+
+
+def test_a_split_run_made_on_one_process_keeps_its_dumps_without_their_padding(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Stopping at its start twice split, the run is made on one process: its dumps cut as one
+    # process's are.
+    folder = tmp_path / "bin"
+    launched = _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "meshed.log")
+    (folder / "xspecfem2D").write_text(_PADDED_DUMPS_ON_ONE)
+    framed = _run(frames=FRAMES)
+    kept_path = cache_folder / "kept.npy"
+
+    with pytest.warns(UserWarning, match="stopped at its start twice on 2 processes"):
+        _split_kept(framed, kept_path, None)
+
+    assert _launches(launched) == [2, 2, 1]
+    points_m, frames = runs._kept_frames(kept_path)  # pyright: ignore[reportPrivateUsage]
+    np.testing.assert_array_equal(points_m, [[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
+    assert frames.shape[1] == len(points_m)
 
 
 def _kept_files(cache_folder: Path) -> set[str]:

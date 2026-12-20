@@ -52,6 +52,8 @@ WAVELET = BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0)
 SAMPLING_FREQUENCY_HZ = 1_000.0
 QUALITY_FACTOR = 30.0
 RECEIVER_POSITIONS_M = np.arange(12) * 1.0
+# How near a making's whole time lies to its parts' sum (s): exact but for float's last digits.
+DURATION_MARGIN_S = 1e-9
 
 
 def _station_positions(run: runs.Run) -> np.ndarray:
@@ -880,7 +882,8 @@ def test_a_lines_making_time_holds_its_meshing(monkeypatch: pytest.MonkeyPatch) 
     )  # fmt: skip
 
     assert (making.cores, making.run_count, making.kept_count) == (2, 3, 0)
-    assert making.preparing_s > 0.0 and making.seconds == making.preparing_s
+    assert making.preparing_s > 0.0
+    assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
     assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
 
 

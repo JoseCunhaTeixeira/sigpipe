@@ -608,12 +608,14 @@ def model_line(
     frame_count: int | None = None,
     on_waves: Callable[[MeshedRun, Wavefield], None] | None = None,
 ) -> ModeledLine:
-    """The line `description` describes (the module says how): each shot SPECFEM2D's, `workers`
-    runs at once, `on_progress(done, total)` told first and as each is made; `stop`, once set,
-    stops it (sigpipe.running.tasks.Stopped). Where `frame_count` is given, each run's waves, that
-    many frames of the records' quantity, handed to `on_waves(run, waves)` with its mesh once the
-    runs are made (full_wave_shots: its waves from its shot, at their times from its start; a
-    shot's: wavefields.shot_waves, at its DrawnShot's position and time). The files the
+    """The line `description` describes (the module says how): each shot SPECFEM2D's, made on
+    the `workers` cores (full_wave_shots shares them), `on_progress(done, total)` told first and
+    as each is made; `stop`, once set, stops it (sigpipe.running.tasks.Stopped). Called from a
+    script, its call under `if __name__ == "__main__":` (its meshing's worker processes import the
+    script again). Where `frame_count` is given, each run's waves, that many frames of the
+    records' quantity, handed to `on_waves(run, waves)` with its mesh once the runs are made
+    (full_wave_shots: its waves from its shot, at their times from its start; a shot's:
+    wavefields.shot_waves, at its DrawnShot's position and time). The files the
     description names are read at its start (named_files), before the line is made from them, and
     held as read (`files`): write_line writes them so, whatever becomes of the files since.
     ValueError where the physics refuses it (a ground that changes under an axisymmetric geometry,
@@ -693,8 +695,9 @@ def time_line(
     """How long model_line takes to make the line `description` describes on the `workers` cores,
     its runs' waves `frame_count` frames where given (shots.time_shots, on the runs model_line
     makes): its runs meshed, then their making tried; `on_progress(done, total)` told over both.
-    `stop`, once set, stops it (sigpipe.running.tasks.Stopped). ValueError as model_line's for a
-    line that lacks its receivers or a shot, or that the physics refuses."""
+    `stop`, once set, stops it (sigpipe.running.tasks.Stopped). Called from a script, under its
+    guard as model_line. ValueError as model_line's for a line that lacks its receivers or a shot,
+    or that the physics refuses."""
     missing = unplaced(description)
     if missing is not None:
         raise ValueError(missing)

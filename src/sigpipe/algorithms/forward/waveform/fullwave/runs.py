@@ -765,7 +765,7 @@ def time_runs(
                 round_count=round_count,
                 start_s=start_s,
                 step_s=step_s,
-                step_count=_step_entry(missing_runs[0], "NSTEP"),
+                step_count=_entry(missing_runs[0].files["DATA/Par_file"].decode(), "NSTEP"),
             )
         )
         if on_progress is not None:
@@ -789,7 +789,7 @@ def making_time(
         kept_count=kept_count,
         preparing_s=preparing_s,
         rounds=tuple(rounds),
-        seconds=preparing_s
+        duration_s=preparing_s
         + sum(made.round_count * (made.start_s + made.step_count * made.step_s) for made in rounds),
     )
 
@@ -867,12 +867,13 @@ def _tried(
 def _trial(run: Run) -> Run:
     """A trial of `run`'s making: its first TRIAL_STEP_COUNT steps (a whole number of its
     samples; all of them where fewer), reported every TRIAL_INFO_STEP_COUNT, without dumps."""
-    steps_in_sample = _step_entry(run, "NTSTEP_BETWEEN_OUTPUT_SAMPLE")
+    par_file = run.files["DATA/Par_file"].decode()
+    steps_in_sample = _entry(par_file, "NTSTEP_BETWEEN_OUTPUT_SAMPLE")
     step_count = min(
-        _step_entry(run, "NSTEP"), -(-TRIAL_STEP_COUNT // steps_in_sample) * steps_in_sample
+        _entry(par_file, "NSTEP"), -(-TRIAL_STEP_COUNT // steps_in_sample) * steps_in_sample
     )
     par_file = _written(
-        run.files["DATA/Par_file"].decode(),
+        par_file,
         [
             ("NSTEP", step_count),
             ("NTSTEP_BETWEEN_OUTPUT_SEISMOS", step_count),
@@ -887,11 +888,11 @@ def _trial(run: Run) -> Run:
     )
 
 
-def _step_entry(run: Run, name: str) -> int:
-    """The step count `run`'s Par_file gives `name` (prepare writes it)."""
-    found = re.search(rf"^{name}\s*=\s*(\d+)", run.files["DATA/Par_file"].decode(), re.MULTILINE)
+def _entry(par_file: str, name: str) -> int:
+    """The whole number `par_file` (a Par_file's text) gives `name`."""
+    found = re.search(rf"^{name}\s*=\s*(\d+)", par_file, re.MULTILINE)
     if found is None:
-        raise ValueError(f"The run's Par_file gives no {name}.")
+        raise ValueError(f"The Par_file gives no {name}.")
     return int(found.group(1))
 
 
@@ -940,7 +941,7 @@ def _keep(
         seismograms = _seismograms(folder, run)
         kept_path.parent.mkdir(parents=True, exist_ok=True)
         if run.frame_steps:
-            points_m, frames = _dumps(folder, run, programs.mpi and processes == 1)
+            points_m, frames = _dumps(folder, run, programs.mpi)
             with replacing(_frames_path(kept_path)) as partial, partial.open("wb") as out:
                 np.savez(out, points_m=points_m, frames=frames)
         with replacing(kept_path) as partial, partial.open("wb") as out:
@@ -949,11 +950,12 @@ def _keep(
     _in_scratch(run, programs, stop, kept, processes)
 
 
-def _dumps(folder: Path, run: Run, padded: bool) -> tuple[np.ndarray, np.ndarray]:
+def _dumps(folder: Path, run: Run, mpi: bool) -> tuple[np.ndarray, np.ndarray]:
     """`run`'s dumps in `folder` as SPECFEM2D wrote them: its points (n, 2; m) and their motion at
-    each of its frame_steps (frames, n, 2), float32; where `padded` (a build with Open MPI's run on
-    one process, whose points SPECFEM2D 8.1.0 writes padded with zeros to its elements' points),
-    the points its solver tells alone (_GRID_POINT_COUNT). RuntimeError where it tells none."""
+    each of its frame_steps (frames, n, 2), float32; where a build with Open MPI (`mpi`) ran it on
+    one process (its NPROC in the folder, as launched: a split run made on one process too), whose
+    points SPECFEM2D 8.1.0 writes padded with zeros to its elements' points, the points its solver
+    tells alone (_GRID_POINT_COUNT). RuntimeError where it tells none."""
     points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
     frames = np.stack(
         [
@@ -961,7 +963,7 @@ def _dumps(folder: Path, run: Run, padded: bool) -> tuple[np.ndarray, np.ndarray
             for step in run.frame_steps
         ]
     )
-    if not padded:
+    if not mpi or _entry((folder / "DATA" / "Par_file").read_text(), "NPROC") > 1:
         return points_m, frames
     told = _GRID_POINT_COUNT.search((folder / f"{_SOLVER}.log").read_text(errors="replace"))
     if told is None:

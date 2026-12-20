@@ -192,6 +192,8 @@ def test_a_ground_that_changes_is_run_in_plane_strain_and_refused_on_the_axis(
 # Five shots (the two ends and one every three receivers inside) on a ground that changes: one run
 # each.
 FIVE = changed(QUIET, ground=FAULT, shots__every=3)
+# How near a making's whole time lies to its parts' sum (s): exact but for float's last digits.
+DURATION_MARGIN_S = 1e-9
 
 
 @stubbed
@@ -255,7 +257,8 @@ def test_a_line_is_timed_on_the_runs_model_line_makes(
 
     assert [run.key for run in timed] == [run.key for run in specfem_runs]
     assert (making.cores, making.run_count) == (2, 5)
-    assert making.preparing_s > 0.0 and making.seconds == making.preparing_s
+    assert making.preparing_s > 0.0
+    assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
 
 
 @pytest.mark.parametrize(

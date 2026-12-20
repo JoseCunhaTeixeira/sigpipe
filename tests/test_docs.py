@@ -168,6 +168,8 @@ def test_the_specfem2d_guides_line_gives_every_key_and_is_made_as_written(
     guide = SPECFEM2D_GUIDE.read_text(encoding="utf-8")
     (line_file,) = YAML_BLOCK.findall(guide)
     (block,) = PYTHON_BLOCK.findall(guide)
+    # Its calls guarded, as a script's must be: their meshing's worker processes import it again.
+    assert 'if __name__ == "__main__":' in block
     keys = yaml.safe_load(line_file)
     assert set(keys) == set(LineDescription.model_fields)
     assert {name: set(keys[name]) for name in SECTIONS} == {

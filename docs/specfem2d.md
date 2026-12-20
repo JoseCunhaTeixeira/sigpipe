@@ -99,10 +99,11 @@ from pathlib import Path
 
 from sigpipe.applications.line.modeling import model_line, read_description, time_line, write_line
 
-description = read_description(Path("line.yaml"))  # the files it names read beside it
-print(f"{time_line(description, workers=4).seconds:.0f} s")  # how long it takes on 4 cores
-line = model_line(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
-write_line(line, Path("lines/my_line"))  # a new or empty folder
+if __name__ == "__main__":  # the meshing's worker processes need this guard
+    description = read_description(Path("line.yaml"))  # the files it names read beside it
+    print(f"{time_line(description, workers=4).duration_s:.0f} s")  # how long it takes on 4 cores
+    line = model_line(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
+    write_line(line, Path("lines/my_line"))  # a new or empty folder
 ```
 
 The folder holds the profile its records make (`read_profile` reads it), the description
