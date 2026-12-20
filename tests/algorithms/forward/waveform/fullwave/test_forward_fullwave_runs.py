@@ -1022,17 +1022,41 @@ def test_a_split_run_stopping_at_its_start_is_run_again_then_on_one_process(
     )
 
     kept_path = tmp_path / "kept" / f"{run.key}.npy"
+    # a record written before sigpipe's fix: whether the build has it not known
     told = (
         "SPECFEM2D stopped at its start twice on 2 processes: this run is made on one process. A "
         "build without sigpipe's fix to its C-PML under attenuation stops so; "
-        f"`{programs.INSTALL_COMMAND}` builds it fixed."
+        f"`{programs.INSTALL_COMMAND}` builds it fixed. The last lines of its log:\n"
+        "Floating-point exception"
     )
 
-    with pytest.warns(UserWarning, match=re.escape(told)):
+    with pytest.warns(UserWarning, match=f"^{re.escape(told)}$"):
         _split_kept(run, kept_path, None)
 
     assert _launches(launched) == [2, 2, 1]
     np.testing.assert_array_equal(np.load(kept_path), 0.0)
+    assert not any((cache_folder / "scratch").iterdir())
+
+
+def test_a_fixed_build_stopping_at_its_start_is_told_what_its_log_said(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _run()
+    folder = tmp_path / "bin"
+    _mpi(folder, monkeypatch, tmp_path, TESTED | {"mpi": True, "cpml_attenuation_fix": True})
+    _splitting_mesher(folder, tmp_path / "nproc.log")
+    executable(
+        folder / "xspecfem2D",
+        'grep -q "^NPROC = 1$" DATA/Par_file || { echo "shared memory too small"; exit 1; }\n'
+        + _solver(run, tmp_path / "ran.log"),
+    )
+    told = (
+        "SPECFEM2D stopped at its start twice on 2 processes: this run is made on one process. "
+        "The last lines of its log:\nshared memory too small"
+    )
+
+    with pytest.warns(UserWarning, match=f"^{re.escape(told)}$"):
+        _split_kept(run, tmp_path / "kept" / f"{run.key}.npy", None)
     assert not any((cache_folder / "scratch").iterdir())
 
 

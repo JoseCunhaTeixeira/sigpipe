@@ -5,10 +5,10 @@
 # configures it with gfortran and a C and a C++ compiler (its configure checks both;
 # and with NVIDIA's CUDA for --cuda's generation; and with Open MPI where its Fortran compiler,
 # mpif90, is found, a run then sharing cores, built again without it where it fails with it),
-# builds xmeshfem2D and xspecfem2D, and installs
-# them into PREFIX/bin with the record of what was built (PREFIX/sigpipe-specfem2d.json). It
-# installs no system package: without a tool it needs, it says how to get it and exits with
-# status 2. Bash 3.2 or later (macOS's own).
+# builds xmeshfem2D and xspecfem2D, and installs them into PREFIX/bin with the record of what
+# was built, whether the fix is in too (PREFIX/sigpipe-specfem2d.json). It installs no system
+# package: without a tool it needs, it says how to get it and exits with status 2. Bash 3.2 or
+# later (macOS's own).
 #
 #   build.sh --prefix PREFIX --version VERSION --commit COMMIT [--cuda GENERATION] [--jobs N]
 set -euo pipefail
@@ -116,17 +116,20 @@ cd "$work/specfem2d"
 # With attenuation, the separation of each C-PML point's coefficients from its relaxation rates
 # read the rates SPECFEM2D sets at the corners alone: unset where an edge came first, as on a
 # process of a run split over cores, a NaN among them stopping the run at its start. Fixed: each
-# point's own. A release the fix does not apply to is built without it.
+# point's own, applied whatever git's whitespace settings say of its lines. A release the fix
+# does not apply to is built without it.
 step "fixing its C-PML under attenuation (its edges read relaxation rates never set)"
-if ! git apply >> "$log" 2>&1 << 'FIX'
+cpml_attenuation_fix=true
+if ! git apply --whitespace=nowarn >> "$log" 2>&1 << 'FIX'
 diff --git a/src/specfem2D/prepare_attenuation.f90 b/src/specfem2D/prepare_attenuation.f90
 --- a/src/specfem2D/prepare_attenuation.f90
 +++ b/src/specfem2D/prepare_attenuation.f90
-@@ -571,4 +571,13 @@
+@@ -571,4 +571,14 @@
            ! visco-elastic
            if (ATTENUATION_VISCOELASTIC) then
-+            ! sigpipe's fix: the point's own relaxation rates, compared below in every region
-+            ! (SPECFEM2D sets them at the corners only, an edge reading them unset or a corner's)
++            ! sigpipe's fix, 2026-12-20: the point's own relaxation rates, compared below in
++            ! every region (SPECFEM2D sets them at the corners only, an edge reading them unset
++            ! or a corner's)
 +            if (ispec_is_elastic(ispec)) then
 +              do i_sls = 1,N_SLS
 +                tauinvnu(i_sls) = inv_tau_sigma_nu1(i,j,ispec,i_sls)
@@ -138,6 +141,7 @@ diff --git a/src/specfem2D/prepare_attenuation.f90 b/src/specfem2D/prepare_atten
                if (ispec_is_elastic(ispec)) then
 FIX
 then
+  cpml_attenuation_fix=false
   step "the fix does not apply to SPECFEM2D $version: built without it, a run with C-PML" \
     "under attenuation may stop at its start."
 fi
@@ -179,6 +183,7 @@ step "installing them into $prefix"
 mkdir -p "$prefix/bin"
 cp bin/xmeshfem2D bin/xspecfem2D "$prefix/bin/"
 if [ -n "$cuda" ]; then built_for_cuda=true; else built_for_cuda=false; fi
-printf '{"version": "%s", "commit": "%s", "cuda": %s, "mpi": %s}\n' "$version" "$commit" \
-  "$built_for_cuda" "$mpi" > "$prefix/sigpipe-specfem2d.json"
+printf '{"version": "%s", "commit": "%s", "cuda": %s, "mpi": %s, "cpml_attenuation_fix": %s}\n' \
+  "$version" "$commit" "$built_for_cuda" "$mpi" "$cpml_attenuation_fix" \
+  > "$prefix/sigpipe-specfem2d.json"
 step "SPECFEM2D $version is installed in $prefix"

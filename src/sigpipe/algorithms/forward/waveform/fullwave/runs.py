@@ -649,7 +649,7 @@ def simulate(
     its GPU the runs that can go there, the others on the CPU, warned. `stop`, once set, ends the
     runs going and begins no other (their folders removed), nor any frames' handing over:
     Stopped. ValueError for fewer than one core."""
-    _check_cores(workers)
+    check_cores(workers)
     programs = find_programs()
     with _cache_lock() as lock:
         lock_file(lock, shared=True)  # no call trims the cache while this one reads it
@@ -745,7 +745,7 @@ def time_runs(
     SPECFEM2D's own clock (_step_clock); `on_progress(done, total)` told first and as each layout
     is tried. `stop`, once set, ends the trials (their folders removed): Stopped. RuntimeError
     where SPECFEM2D fails, or tells no step; ValueError for fewer than one core."""
-    _check_cores(workers)
+    check_cores(workers)
     programs = find_programs()
     unique_runs = {run.key: run for run in runs}
     kept_paths = {key: _kept_path(run, programs) for key, run in unique_runs.items()}
@@ -796,7 +796,7 @@ def making_time(
     )
 
 
-def _check_cores(workers: int) -> None:
+def check_cores(workers: int) -> None:
     """ValueError unless `workers` gives one core at least."""
     if workers < 1:
         raise ValueError(f"workers must be at least 1. Got {workers}.")
@@ -1033,9 +1033,10 @@ def _in_scratch[R](
 def _executed(run: Run, programs: Programs, stop: threading.Event | None, processes: int) -> Path:
     """The scratch folder of its own `programs` ran `run` in, on `processes` (_execute); a run on
     several that stopped at its start (its solver at no time step: _stepped) run again in another,
-    then on one process, warned. A folder a stop ended the programs in removed, one they failed in
-    left for its logs (_left). RuntimeError before any, where a build with Open MPI finds no
-    mpirun."""
+    then on one process, warned with its log's end (_log_end), and, where its build may lack
+    sigpipe's fix to SPECFEM2D's C-PML under attenuation, how to build it fixed. A folder a stop
+    ended the programs in removed, one they failed in left for its logs (_left). RuntimeError
+    before any, where a build with Open MPI finds no mpirun."""
     if programs.mpi and programs.folder is not None and not shutil.which(MPIRUN[0]):
         raise RuntimeError(
             "SPECFEM2D was built with Open MPI, whose mpirun is not on the PATH: install Open MPI "
@@ -1053,12 +1054,18 @@ def _executed(run: Run, programs: Programs, stop: threading.Event | None, proces
             if not attempts or _stepped(folder):
                 _left(folder)
                 raise
+            said = _log_end(folder)
             shutil.rmtree(folder)
             if attempts == [1]:
+                unfixed = (
+                    " A build without sigpipe's fix to its C-PML under attenuation stops so; "
+                    f"`{INSTALL_COMMAND}` builds it fixed."
+                    if not programs.cpml_attenuation_fix
+                    else ""
+                )
                 warnings.warn(
                     f"SPECFEM2D stopped at its start twice on {processes} processes: this run is "
-                    "made on one process. A build without sigpipe's fix to its C-PML under "
-                    f"attenuation stops so; `{INSTALL_COMMAND}` builds it fixed.",
+                    f"made on one process.{unfixed} The last lines of its log:\n{said}",
                     stacklevel=2,
                 )
             continue
@@ -1084,6 +1091,15 @@ def _left(folder: Path) -> None:
     """A scratch folder a run failed in left for its logs: removed where it holds none."""
     if not any(folder.glob("*.log")):
         shutil.rmtree(folder)
+
+
+def _log_end(folder: Path) -> str:
+    """The last lines (_LOG_LINE_COUNT) of the log of the program that ran last in `folder`, as
+    its failure quotes them: its solver's where it ran, else its mesher's."""
+    log_path = folder / f"{_SOLVER}.log"
+    if not log_path.is_file():
+        log_path = folder / f"{_MESHER}.log"
+    return "\n".join(log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:])
 
 
 def _stepped(folder: Path) -> bool:
@@ -1133,10 +1149,9 @@ def _execute(
             )
             status = _ended(process, stop)
         if status != 0 or any((folder / "OUTPUT_FILES").glob("error_message*.txt")):
-            last_lines = log_path.read_text(errors="replace").splitlines()[-_LOG_LINE_COUNT:]
             raise RuntimeError(
                 f"SPECFEM2D's {program} failed (status {status}) in {folder}. Last lines of its "
-                "log:\n" + "\n".join(last_lines)
+                f"log:\n{_log_end(folder)}"
             )
 
 

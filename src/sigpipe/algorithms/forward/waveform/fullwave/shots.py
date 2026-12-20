@@ -64,6 +64,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     MAX_TRIAL_COUNT,
     Frames,
     Run,
+    check_cores,
     making_time,
     prepare,
     run_places,
@@ -288,7 +289,8 @@ def synthesize_shots(
     run's waves, that many frames of the records' `quantity`, handed to `on_waves(run, waves)`
     with its mesh once the runs are made (the module says how; the stop heard between them).
     ValueError before any run for an axisymmetric geometry on a ground that changes along the
-    line, and for a frame count without on_waves or on_waves without one."""
+    line, for fewer than one core, and for a frame count without on_waves or on_waves without
+    one."""
     if (frame_count is None) != (on_waves is None):
         raise ValueError(
             "Waves are asked with frame_count and on_waves together: give both, or neither"
@@ -363,7 +365,8 @@ def time_shots(
     `frame_count` frames where given) on the `workers` cores: their runs meshed and prepared as it
     does them, timed (the making's preparing), then their making tried (runs.time_runs);
     `on_progress(done, total)` told over the meshes (the trials yet to come counted at their
-    most, MAX_TRIAL_COUNT), then the trials. `stop`, once set, ends it: Stopped."""
+    most, MAX_TRIAL_COUNT), then the trials. `stop`, once set, ends it: Stopped. ValueError for
+    fewer than one core, before any meshing."""
 
     def meshed(done: int, total: int) -> None:
         if on_progress is not None:
@@ -473,7 +476,9 @@ def _line_runs(
 ) -> tuple[list[RunPlan], list[tuple[int, np.ndarray]], list[MeshedRun], list[Run]]:
     """The runs synthesize_shots makes of the same arguments: their plans and each shot's run and
     rows (shot_runs), their meshes on the `workers` cores (meshed_runs, telling `on_meshed` and
-    hearing `stop`), and the runs prepared, dumping their wavefield as `frames` say."""
+    hearing `stop`), and the runs prepared, dumping their wavefield as `frames` say. ValueError
+    for fewer than one core, before any meshing."""
+    check_cores(workers)
     plans, run_rows = shot_runs(
         ground,
         source_positions_m,

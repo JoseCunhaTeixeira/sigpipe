@@ -12,7 +12,8 @@ order:
    NVIDIA's GPUs (`--cuda`), else IMAGE.
 
 A folder's release, commit, CUDA and MPI are read from the install command's record beside it
-(BUILD_RECORD, in the folder's parent), else from a source build's own files there
+(BUILD_RECORD, in the folder's parent), with whether its build has sigpipe's fix to SPECFEM2D's
+C-PML under attenuation (build.sh's), else from a source build's own files there
 (setup/version.fh, the Makefile); an image's from its labels. A build is named by its release
 and commit where both are known, else by its programs' checksum or its image's ID
 (Programs.build_name): the runs keep what a build makes under its name. A CUDA build runs only the
@@ -45,13 +46,15 @@ VARIABLE = "SIGPIPE_SPECFEM2D"
 # Programs).
 INSTALL_FOLDER = Path.home() / ".local" / "share" / "sigpipe" / "specfem2d" / "8.1.0"
 INSTALL_COMMAND = "python -m sigpipe.specfem2d install"
-# The install command's record of a build, beside its bin: its release, commit, CUDA and MPI.
+# The install command's record of a build, beside its bin: its release, commit, CUDA and MPI, and
+# whether it has sigpipe's fix to SPECFEM2D's C-PML under attenuation.
 BUILD_RECORD = "sigpipe-specfem2d.json"
-# An image's labels saying its build's release and commit, and whether it has Open MPI ("true");
-# CUDA's images by their name.
+# An image's labels saying its build's release and commit, and whether it has Open MPI and
+# sigpipe's fix to SPECFEM2D's C-PML under attenuation ("true"); CUDA's images by their name.
 VERSION_LABEL = "sigpipe.specfem2d.version"
 COMMIT_LABEL = "sigpipe.specfem2d.commit"
 MPI_LABEL = "sigpipe.specfem2d.mpi"
+FIX_LABEL = "sigpipe.specfem2d.cpml_attenuation_fix"
 # How long Docker is waited for to say whether it holds an image (s).
 _DOCKER_TIMEOUT_S = 60.0
 
@@ -62,12 +65,14 @@ class ProgramsMissing(RuntimeError):
 
 class _BuildRecord(Model):
     """The install command's record of a build (BUILD_RECORD): a record written before builds
-    could have Open MPI holds no `mpi`, its build serial."""
+    could have Open MPI holds no `mpi`, its build serial; one written before sigpipe's fix to
+    SPECFEM2D's C-PML under attenuation no `cpml_attenuation_fix`, not known."""
 
     version: str
     commit: str
     cuda: bool
     mpi: bool = False
+    cpml_attenuation_fix: bool | None = None
 
 
 def find_programs() -> Programs:
@@ -110,8 +115,9 @@ def check() -> str:
 
 
 def describe(programs: Programs) -> str:
-    """`programs` in a line: their release and commit, where, for the CPU or the GPU, and with
-    Open MPI or without."""
+    """`programs` in a line: their release and commit, where, for the CPU or the GPU, with Open
+    MPI or without, and where known without sigpipe's fix to SPECFEM2D's C-PML under
+    attenuation."""
     where = {
         "variable": f"in {programs.folder} ({VARIABLE})",
         "installed": f"in {programs.folder} (from the install command)",
@@ -130,7 +136,13 @@ def describe(programs: Programs) -> str:
         if programs.mpi
         else "Built without MPI: a core a run."
     )
-    return f"{_release(programs.version, programs.commit)} {where}. {device} {cores}"
+    unfixed = (
+        " Without sigpipe's fix to its C-PML under attenuation: a run with C-PML under "
+        f"attenuation may stop at its start (`{INSTALL_COMMAND}` builds it fixed)."
+        if programs.cpml_attenuation_fix is False
+        else ""
+    )
+    return f"{_release(programs.version, programs.commit)} {where}. {device} {cores}{unfixed}"
 
 
 def untested_warning(version: str | None, commit: str | None) -> str | None:
@@ -185,6 +197,7 @@ def programs_in_image(image: str) -> Programs | None:
             commit=commit,
             cuda=image == CUDA_IMAGE,
             mpi=labels.get(MPI_LABEL) == "true",
+            cpml_attenuation_fix=True if labels.get(FIX_LABEL) == "true" else None,
             build_name=_build_name(version, commit)
             or f"sha256-{inspected['Id'].removeprefix('sha256:')}",
         )
@@ -204,11 +217,12 @@ def _holds_programs(folder: Path) -> bool:
 
 def _in_folder(source: ProgramsSource, folder: Path) -> Programs:
     """The programs in `folder`, their release, commit, CUDA and MPI read beside it (the module
-    says where), None where unknown."""
+    says where), and whether their build has sigpipe's fix (its record's), None where unknown."""
     record = folder.parent / BUILD_RECORD
     if record.is_file():
         built = _BuildRecord.model_validate_json(record.read_text(encoding="utf-8"))
         version, commit, cuda, mpi = built.version, built.commit, built.cuda, built.mpi
+        cpml_attenuation_fix = built.cpml_attenuation_fix
     else:
         versions = folder.parent / "setup" / "version.fh"
         text = versions.read_text(errors="replace") if versions.is_file() else ""
@@ -218,6 +232,7 @@ def _in_folder(source: ProgramsSource, folder: Path) -> Programs:
         commit = _quoted(text, "git_commit_version")
         cuda = re.search(r"^CUDA\s*=\s*yes\b", made, re.MULTILINE) is not None
         mpi = re.search(r"^MPI\s*=\s*yes\b", made, re.MULTILINE) is not None
+        cpml_attenuation_fix = None
     return Programs(
         source=source,
         folder=folder,
@@ -225,6 +240,7 @@ def _in_folder(source: ProgramsSource, folder: Path) -> Programs:
         commit=commit,
         cuda=cuda,
         mpi=mpi,
+        cpml_attenuation_fix=cpml_attenuation_fix,
         build_name=_build_name(version, commit) or f"sha256-{_programs_checksum(folder)}",
     )
 

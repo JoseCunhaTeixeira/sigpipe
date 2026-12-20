@@ -4,6 +4,7 @@ record SPECFEM2D's own, delayed by its time; each run's waves with its mesh, and
 alone with its waves; a stub standing for SPECFEM2D's seismograms and dumps."""
 
 import io
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -885,6 +886,28 @@ def test_a_lines_making_time_holds_its_meshing(monkeypatch: pytest.MonkeyPatch) 
     assert making.preparing_s > 0.0
     assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
     assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
+
+
+def test_fewer_than_one_core_is_refused_before_any_meshing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meshings: list[tuple[object, ...]] = []
+
+    def meshed_runs(*arguments: object) -> None:
+        meshings.append(arguments)
+
+    monkeypatch.setattr(shots, "meshed_runs", meshed_runs)
+    line = (
+        _flat(), [4.0], [0.0], RECEIVER_POSITIONS_M, np.zeros(len(RECEIVER_POSITIONS_M)),
+        SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
+    )  # fmt: skip
+    refused = re.escape("workers must be at least 1. Got 0.")
+
+    with pytest.raises(ValueError, match=refused):
+        shots.synthesize_shots(*line, [0.0], PLANE_STRAIN, quantity="displacement", workers=0)
+    with pytest.raises(ValueError, match=refused):
+        shots.time_shots(*line, PLANE_STRAIN, quantity="displacement", workers=0)
+    assert not meshings
 
 
 def test_a_derivative_is_the_spectrum_times_i2pi_f_to_the_order() -> None:

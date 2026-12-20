@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
     SPECFEM2D_VERSION,
     ProgramsMissing,
     check,
+    describe,
     find_programs,
     programs_in_folder,
     untested_warning,
@@ -214,6 +216,7 @@ def test_an_image_runs_each_program_in_a_container_on_the_run_folder() -> None:
         commit=None,
         cuda=False,
         mpi=False,
+        cpml_attenuation_fix=None,
         build_name="an image",
     )
     user = f"{os.getuid()}:{os.getgid()}"
@@ -236,6 +239,7 @@ def test_an_mpi_build_runs_each_program_under_mpirun() -> None:
         commit=None,
         cuda=False,
         mpi=True,
+        cpml_attenuation_fix=None,
         build_name="a build",
     )
     run_folder = Path("/runs/one")
@@ -317,12 +321,20 @@ def test_build_script_says_the_clone_is_not_at_the_commit_given(tmp_path: Path) 
 SYSTEM_TOOLS = ("cat", "chmod", "cp", "dirname", "grep", "mkdir", "mktemp", "rm", "tail", "touch")
 
 
+def _fixed_code() -> list[str]:
+    """The lines of SPECFEM2D's code build.sh's fix holds as its context (its patch's lines
+    beginning with a space), as the file it fixes has them."""
+    patch = installing.BUILD_SCRIPT.read_text().split("<< 'FIX'\n")[1].split("\nFIX\n")[0]
+    return [line[1:] for line in patch.splitlines() if line.startswith(" ")]
+
+
 def _build(
     tmp_path: Path,
     mpirun_says: str | None,
     mpi_build_fails: bool = False,
     fix_applies: bool = True,
     mpicc_says: str | None = None,
+    strict_whitespace: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """build.sh run with stand-ins for its tools: compilers that do nothing, a make that writes its
     arguments into make.log (a line a call) and makes the programs (where `mpi_build_fails`, not
@@ -331,7 +343,9 @@ def _build(
     clone holds a configure writing its arguments into configure.log (a line each, then "--"); and
     where `mpirun_says` gives what its --version prints, Open MPI's Fortran compiler and an mpirun
     saying it, and where `mpicc_says` gives the folders its --showme:incdirs prints, Open MPI's C
-    compiler."""
+    compiler. Where `strict_whitespace`, the clone also holds the code the fix changes (its
+    context: _fixed_code), which git itself patches as a person's settings may have it apply:
+    refusing lines indented with spaces."""
     tools = tmp_path / "tools"
     for tool in ("gcc", "g++", "gfortran"):
         executable(tools / tool, "exit 0")
@@ -349,14 +363,23 @@ def _build(
         f'#!/bin/sh\\nfor arg; do echo "$arg" >> "{log}"; done\\necho -- >> "{log}"\\n'
         'for arg; do echo "$arg"; done > configured\\n'
     )
+    code = tmp_path / "prepare_attenuation.f90"
+    code.write_text("".join(f"{line}\n" for line in _fixed_code()))
+    cloned_code = f'mkdir -p "$last/src/specfem2D"; cp "{code}" "$last/src/specfem2D/"'
+    applied = (
+        f"exec {shutil.which('git')} -c core.whitespace=indent-with-non-tab "
+        '-c apply.whitespace=error "$@"'
+        if strict_whitespace
+        else f'cat > "{tmp_path / "applied.patch"}"{"" if fix_applies else "; exit 1"}'
+    )
     executable(
         tools / "git",
         f'echo "$*" >> "{tmp_path / "git.log"}"\n'
         'case "$*" in\n'
         f'  *" clone "*) for last; do :; done; mkdir -p "$last"; printf \'{configure}\' '
-        '> "$last/configure"; chmod +x "$last/configure" ;;\n'
+        f'> "$last/configure"; chmod +x "$last/configure"; {cloned_code} ;;\n'
         f"  *rev-parse*) echo {SPECFEM2D_COMMIT} ;;\n"
-        f'  apply*) cat > "{tmp_path / "applied.patch"}"{"" if fix_applies else "; exit 1"} ;;\n'
+        f"  apply*) {applied} ;;\n"
         "esac",
     )
     if mpirun_says is not None:
@@ -394,6 +417,7 @@ def test_build_script_builds_with_open_mpi_where_its_compiler_is_found(tmp_path:
         "commit": SPECFEM2D_COMMIT,
         "cuda": False,
         "mpi": True,
+        "cpml_attenuation_fix": True,
     }
 
 
@@ -445,7 +469,8 @@ def test_build_script_fixes_specfem2d_before_configuring_it(tmp_path: Path) -> N
     built = _build(tmp_path, "mpirun (Open MPI) 5.0.11")
 
     assert built.returncode == 0, built.stderr
-    assert "apply" in (tmp_path / "git.log").read_text().splitlines()
+    git_calls = (tmp_path / "git.log").read_text().splitlines()
+    assert [call for call in git_calls if call.startswith("apply")]
     fix = (tmp_path / "applied.patch").read_text().splitlines()
     assert "+++ b/src/specfem2D/prepare_attenuation.f90" in fix
     # Each C-PML point's own relaxation rates, set ahead of every region's branch (SPECFEM2D sets
@@ -477,6 +502,44 @@ def test_build_script_builds_a_release_its_fix_does_not_apply_to_without_it(
         f"build.sh: the fix does not apply to SPECFEM2D {SPECFEM2D_VERSION}: built without it, a "
         "run with C-PML under attenuation may stop at its start." in built.stdout
     )
+    record = json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())
+    assert record["cpml_attenuation_fix"] is False
+
+
+def test_build_script_applies_its_fix_whatever_gits_whitespace_settings(tmp_path: Path) -> None:
+    # git itself patching, refusing lines indented with spaces, as a person's settings may say
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.11", strict_whitespace=True)
+
+    assert built.returncode == 0, built.stderr
+    assert "the fix does not apply" not in built.stdout
+    record = json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())
+    assert record["cpml_attenuation_fix"] is True
+
+
+def test_a_build_says_where_it_lacks_sigpipes_fix(
+    nowhere: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def found(name: str, record: Mapping[str, object]) -> Programs:
+        built = programs_in_folder(fake_programs(nowhere / name / "bin", record).parent)
+        assert built is not None
+        return built
+
+    fixed = found("fixed", TESTED | {"cpml_attenuation_fix": True})
+    unfixed = found("unfixed", TESTED | {"cpml_attenuation_fix": False})
+    before = found("before", TESTED)  # a record written before the fix: not known
+
+    assert [built.cpml_attenuation_fix for built in (fixed, unfixed, before)] == [True, False, None]
+    lacking = "Without sigpipe's fix to its C-PML under attenuation"
+    assert lacking in describe(unfixed)
+    assert lacking not in describe(fixed)
+    assert lacking not in describe(before)
+    docker = fake_docker(nowhere / "docker", {IMAGE: LABELS | {programs.FIX_LABEL: "true"}})
+    monkeypatch.setenv("PATH", str(docker))
+    image = programs.programs_in_image(IMAGE)
+    assert image is not None and image.cpml_attenuation_fix is True
+    fake_docker(docker, {IMAGE: LABELS})  # an image from before: not known
+    image = programs.programs_in_image(IMAGE)
+    assert image is not None and image.cpml_attenuation_fix is None
 
 
 def test_a_build_says_whether_its_runs_share_cores(
