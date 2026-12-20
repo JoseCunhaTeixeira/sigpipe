@@ -77,6 +77,9 @@ if command -v mpif90 > /dev/null 2>&1 && mpirun --version 2> /dev/null | grep -q
   mpi=true
   mpi_options=(--with-mpi MPIFC=mpif90)
   with_mpi=" and Open MPI"
+  # The SCOTCH SPECFEM2D bundles to cut a run's mesh, built with the C compiler as configure has
+  # it, is C older than C23, which GCC 15 and later compile by default: compiled as C17.
+  c_compiler="$c_compiler -std=gnu17"
 else
   mpi=false
   mpi_options=()

@@ -319,14 +319,15 @@ SYSTEM_TOOLS = ("cat", "chmod", "cp", "dirname", "grep", "mkdir", "mktemp", "rm"
 
 def _build(tmp_path: Path, mpirun_says: str | None) -> subprocess.CompletedProcess[str]:
     """build.sh run with stand-ins for its tools: compilers that do nothing, a make that makes the
-    programs, a git whose clone holds a configure writing its arguments into configure.log; and
+    programs, a git whose clone holds a configure writing its arguments into configure.log (a line
+    each); and
     where `mpirun_says` gives what its --version prints, Open MPI's Fortran compiler and an mpirun
     saying it."""
     tools = tmp_path / "tools"
     for tool in ("gcc", "g++", "gfortran"):
         executable(tools / tool, "exit 0")
     executable(tools / "make", "mkdir -p bin && touch bin/xmeshfem2D bin/xspecfem2D")
-    configure = f'#!/bin/sh\\necho "$@" >> "{tmp_path / "configure.log"}"\\n'
+    configure = f'#!/bin/sh\\nfor arg; do echo "$arg" >> "{tmp_path / "configure.log"}"; done\\n'
     executable(
         tools / "git",
         'case "$*" in\n'
@@ -357,9 +358,10 @@ def test_build_script_builds_with_open_mpi_where_its_compiler_is_found(tmp_path:
     built = _build(tmp_path, "mpirun (Open MPI) 5.0.11")
 
     assert built.returncode == 0, built.stderr
-    configured = (tmp_path / "configure.log").read_text().split()
+    configured = (tmp_path / "configure.log").read_text().splitlines()
     assert "--with-mpi" in configured
     assert "MPIFC=mpif90" in configured
+    assert "CC=gcc -std=gnu17" in configured  # the SCOTCH it bundles, C older than C23
     assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text()) == {
         "version": SPECFEM2D_VERSION,
         "commit": SPECFEM2D_COMMIT,
@@ -375,7 +377,9 @@ def test_build_script_builds_a_core_a_run_without_open_mpi(
     built = _build(tmp_path, mpirun_says)
 
     assert built.returncode == 0, built.stderr
-    assert "--with-mpi" not in (tmp_path / "configure.log").read_text()
+    configured = (tmp_path / "configure.log").read_text().splitlines()
+    assert "--with-mpi" not in configured
+    assert "CC=gcc" in configured
     assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text())["mpi"] is False
     assert "Open MPI not found: a run takes one core." in built.stdout
 

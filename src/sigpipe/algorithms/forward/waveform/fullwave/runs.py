@@ -64,7 +64,9 @@ the processes it is given: its mesher, on one, cuts its mesh into as many pieces
 PARTITIONING_TYPE 3; NPROC written in the run's folder, not in its files: its key is the same on
 any count), its ground's files are cut by them (_split_ground), and its solver runs on them all,
 its records and dumps gathered on the first (its records one process's to float32's last digits,
-its dumps' points in another order). A run on several that stops at its start (SPECFEM2D's C-PML
+its dumps' points in another order, a few twice where its pieces meet, with the same motion); a run
+on one process has its dumps cut to its points (_dumps: SPECFEM2D pads them there). A run on
+several that stops at its start (SPECFEM2D's C-PML
 with attenuation can, reading a value it has not set: its solver then at no time step) is run
 again, then on one process, warned."""
 
@@ -173,6 +175,9 @@ _FRAMES_SUFFIX = ".frames.npz"
 # dump at a step (from 1; its points' motion along x and z, float32 each, SIMULATION_TYPE 1's).
 _DUMP_POINTS_FILE = "OUTPUT_FILES/wavefield_grid_for_dumps.bin"
 _DUMP_FILE = "OUTPUT_FILES/wavefield{step:07d}_01.bin"
+# What SPECFEM2D's solver says of its mesh's points, then their count: on one process, the
+# points it dumps.
+_GRID_POINT_COUNT = re.compile(r"total number of grid points in the mesh\s*\n[^\n:]*:\s*(\d+)")
 
 _PAR_FILE = """\
 title = sigpipe
@@ -928,26 +933,41 @@ def _keep(
     processes: int,
 ) -> None:
     """Run `run` with `programs` on `processes` (_in_scratch) and keep its seismograms at
-    `kept_path`, and its frames (its dumps, as SPECFEM2D wrote them) beside them where it has
-    frames: each written whole or not at all, the seismograms last (a run is kept once they are)."""
+    `kept_path`, and its frames (its dumps: _dumps) beside them where it has frames: each written
+    whole or not at all, the seismograms last (a run is kept once they are)."""
 
     def kept(folder: Path) -> None:
         seismograms = _seismograms(folder, run)
         kept_path.parent.mkdir(parents=True, exist_ok=True)
         if run.frame_steps:
-            points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
-            frames = np.stack(
-                [
-                    np.fromfile(folder / _DUMP_FILE.format(step=step), dtype="<f4").reshape(-1, 2)
-                    for step in run.frame_steps
-                ]
-            )
+            points_m, frames = _dumps(folder, run, programs.mpi and processes == 1)
             with replacing(_frames_path(kept_path)) as partial, partial.open("wb") as out:
                 np.savez(out, points_m=points_m, frames=frames)
         with replacing(kept_path) as partial, partial.open("wb") as out:
             np.save(out, np.asarray(seismograms, dtype=np.float32))
 
     _in_scratch(run, programs, stop, kept, processes)
+
+
+def _dumps(folder: Path, run: Run, padded: bool) -> tuple[np.ndarray, np.ndarray]:
+    """`run`'s dumps in `folder` as SPECFEM2D wrote them: its points (n, 2; m) and their motion at
+    each of its frame_steps (frames, n, 2), float32; where `padded` (a build with Open MPI's run on
+    one process, whose points SPECFEM2D 8.1.0 writes padded with zeros to its elements' points),
+    the points its solver tells alone (_GRID_POINT_COUNT). RuntimeError where it tells none."""
+    points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
+    frames = np.stack(
+        [
+            np.fromfile(folder / _DUMP_FILE.format(step=step), dtype="<f4").reshape(-1, 2)
+            for step in run.frame_steps
+        ]
+    )
+    if not padded:
+        return points_m, frames
+    told = _GRID_POINT_COUNT.search((folder / f"{_SOLVER}.log").read_text(errors="replace"))
+    if told is None:
+        raise RuntimeError(f"SPECFEM2D's {_SOLVER} told not its mesh's points in {folder}.")
+    count = int(told.group(1))
+    return points_m[:count], frames[:, :count]
 
 
 def _kept_frames(kept_path: Path) -> tuple[np.ndarray, np.ndarray]:

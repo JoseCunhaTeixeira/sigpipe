@@ -1398,6 +1398,61 @@ def _dumping(folder: Path, monkeypatch: pytest.MonkeyPatch, log: Path) -> None:
     (_specfem2d(folder, monkeypatch) / "xspecfem2D").write_text(solver)
 
 
+# A solver standing for SPECFEM2D's with Open MPI dumping its wavefield (_DUMPS' points and
+# motion) and saying its mesh's points (four) as SPECFEM2D's does; past its points, on one
+# process, two rows of zeros (SPECFEM2D 8.1.0 writes its points padded to its elements' there),
+# and on more, two of its points twice (gathered from the pieces sharing them).
+_PADDED_DUMPS = """#!/usr/bin/env python3
+import array, re
+par_file = open("DATA/Par_file").read()
+def entry(name):
+    return int(re.search(rf"^{name} = (\\d+)", par_file, re.M).group(1))
+step_count, steps_between = entry("NSTEP"), entry("NTSTEP_BETWEEN_OUTPUT_IMAGES")
+station_count = len(open("DATA/STATIONS").readlines())
+sample_count = step_count // entry("NTSTEP_BETWEEN_OUTPUT_SAMPLE")
+print(" Approximate total number of grid points in the mesh")
+print(" (with a few duplicates coming from MPI buffers):            4")
+with open("OUTPUT_FILES/Uz_file_single_d.bin", "wb") as out:
+    array.array("f", [0.5 ** i for i in range(sample_count)] * station_count).tofile(out)
+rows = [0, 1, 2, 3] if entry("NPROC") == 1 else [0, 1, 2, 3, 1, 3]
+points = [(0.0, 0.0), (1.0, 0.0), (0.0, -1.0), (1.0, -1.0)]
+padding = [(0.0, 0.0)] * 2 if entry("NPROC") == 1 else []
+with open("OUTPUT_FILES/wavefield_grid_for_dumps.bin", "wb") as out:
+    array.array("f", [v for i in rows for v in points[i]] + [0.0] * 2 * len(padding)).tofile(out)
+for step in range(1, step_count + 1):
+    if step % steps_between == 0 or step in (5, step_count):
+        with open(f"OUTPUT_FILES/wavefield{step:07d}_01.bin", "wb") as out:
+            motion = [v for i in rows for v in (step + i, -step)]
+            array.array("f", motion + [0.0] * 2 * len(padding)).tofile(out)
+"""
+
+
+@pytest.mark.parametrize(
+    ("processes", "rows"), [(1, [0, 1, 2, 3]), (2, [0, 1, 2, 3, 1, 3])], ids=["one", "split"]
+)
+def test_an_mpi_builds_dumps_are_kept_without_their_padding(
+    cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, processes: int,
+    rows: list[int],
+) -> None:  # fmt: skip
+    # On one process, the solver's points alone (the real (0, 0) kept, the zeros past them not);
+    # split, the dump gathered as written, the points the pieces share twice.
+    folder = tmp_path / "bin"
+    _mpi(folder, monkeypatch, tmp_path)
+    _splitting_mesher(folder, tmp_path / "meshed.log")
+    (folder / "xspecfem2D").write_text(_PADDED_DUMPS)
+    framed = _run(frames=FRAMES)
+    kept_path = cache_folder / "kept.npy"
+
+    runs._keep(framed, programs.find_programs(), kept_path, None, processes)  # pyright: ignore[reportPrivateUsage]
+
+    points_m, frames = runs._kept_frames(kept_path)  # pyright: ignore[reportPrivateUsage]
+    points = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, -1.0], [1.0, -1.0]])
+    np.testing.assert_array_equal(points_m, points[rows])
+    steps = np.array(framed.frame_steps)[:, None]
+    np.testing.assert_array_equal(frames[:, :, 0], steps + np.array(rows))
+    np.testing.assert_array_equal(frames[:, :, 1], np.repeat(-steps, len(rows), axis=1))
+
+
 def _kept_files(cache_folder: Path) -> set[str]:
     """The names of the files the cache keeps its runs in."""
     return {path.name for path in (cache_folder / "runs").rglob("*") if path.is_file()}
