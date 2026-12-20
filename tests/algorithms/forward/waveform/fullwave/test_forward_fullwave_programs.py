@@ -318,7 +318,11 @@ SYSTEM_TOOLS = ("cat", "chmod", "cp", "dirname", "grep", "mkdir", "mktemp", "rm"
 
 
 def _build(
-    tmp_path: Path, mpirun_says: str | None, mpi_build_fails: bool = False, fix_applies: bool = True
+    tmp_path: Path,
+    mpirun_says: str | None,
+    mpi_build_fails: bool = False,
+    fix_applies: bool = True,
+    mpicc_says: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """build.sh run with stand-ins for its tools: compilers that do nothing, a make that writes its
     arguments into make.log (a line a call) and makes the programs (where `mpi_build_fails`, not
@@ -326,7 +330,8 @@ def _build(
     the patch it is given to apply into applied.patch (failing where not `fix_applies`), and whose
     clone holds a configure writing its arguments into configure.log (a line each, then "--"); and
     where `mpirun_says` gives what its --version prints, Open MPI's Fortran compiler and an mpirun
-    saying it."""
+    saying it, and where `mpicc_says` gives the folders its --showme:incdirs prints, Open MPI's C
+    compiler."""
     tools = tmp_path / "tools"
     for tool in ("gcc", "g++", "gfortran"):
         executable(tools / tool, "exit 0")
@@ -357,6 +362,8 @@ def _build(
     if mpirun_says is not None:
         executable(tools / "mpif90", "exit 0")
         executable(tools / "mpirun", f'echo "{mpirun_says}"')
+    if mpicc_says is not None:
+        executable(tools / "mpicc", f'[ "$1" = --showme:incdirs ] && echo "{mpicc_says}"')
     system = tmp_path / "system"
     system.mkdir()
     for tool in SYSTEM_TOOLS:
@@ -380,12 +387,24 @@ def test_build_script_builds_with_open_mpi_where_its_compiler_is_found(tmp_path:
     assert "--with-mpi" in configured
     assert "MPIFC=mpif90" in configured
     assert "CC=gcc -std=gnu17" in configured  # the SCOTCH it bundles, C older than C23
+    # no MPI_INC where Open MPI's C compiler says no folder: configure looks where mpif90 says
+    assert not [arg for arg in configured if arg.startswith("MPI_INC=")]
     assert json.loads((tmp_path / "out" / programs.BUILD_RECORD).read_text()) == {
         "version": SPECFEM2D_VERSION,
         "commit": SPECFEM2D_COMMIT,
         "cuda": False,
         "mpi": True,
     }
+
+
+def test_build_script_tells_configure_where_open_mpis_c_header_is(tmp_path: Path) -> None:
+    folder = "/usr/lib/x86_64-linux-gnu/openmpi/include"  # Debian's
+    built = _build(tmp_path, "mpirun (Open MPI) 5.0.7", mpicc_says=f"{folder} {folder}/openmpi")
+
+    assert built.returncode == 0, built.stderr
+    # configure looks for mpi.h where Open MPI's Fortran compiler says, which on Debian says none.
+    configured = (tmp_path / "configure.log").read_text().splitlines()
+    assert f"MPI_INC={folder} {folder}/openmpi" in configured
 
 
 @pytest.mark.parametrize("mpirun_says", [None, "HYDRA build details:"], ids=["none", "mpich"])

@@ -78,6 +78,10 @@ fi
 if command -v mpif90 > /dev/null 2>&1 && mpirun --version 2> /dev/null | grep -q "Open MPI"; then
   mpi=true
   mpi_options=(--with-mpi MPIFC=mpif90)
+  # configure looks for mpi.h in the folders Open MPI's Fortran compiler says, which on Debian says
+  # none: its C compiler says them.
+  mpi_header_folders="$(mpicc --showme:incdirs 2> /dev/null || true)"
+  if [ -n "$mpi_header_folders" ]; then mpi_options+=("MPI_INC=$mpi_header_folders"); fi
   with_mpi=" and Open MPI"
   # The SCOTCH SPECFEM2D bundles to cut a run's mesh, built with the C compiler as configure has
   # it, is C older than C23, which GCC 15 and later compile by default: compiled as C17.
