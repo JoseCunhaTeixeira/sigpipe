@@ -1,10 +1,10 @@
 """SPECFEM2D's runs split over several processes (runs: a build with Open MPI), by SPECFEM2D
 itself (slow; skipped without it, or where it is built without Open MPI): a split run records and
 dumps what one process does, to float32's last digits (a one-process run's dumps cut to its points,
-SPECFEM2D padding them there), under C-PML, under Stacey's edges damped and axisymmetric, and a
-split run's trial times it. Each run split is made split: one made on one process (stopped at its
-start twice: runs._executed) fails them, so none is under C-PML damped, whose start SPECFEM2D can
-stop."""
+SPECFEM2D padding them there), under C-PML elastic and damped (whose start SPECFEM2D stops without
+build.sh's fix), under Stacey's edges damped and axisymmetric, and a split run's trial times it.
+Each run split is made split: one made on one process (stopped at its start twice: runs._executed)
+fails them."""
 
 from pathlib import Path
 
@@ -104,8 +104,13 @@ def _each_once(points_m: np.ndarray, frames: np.ndarray) -> tuple[np.ndarray, np
 
 @pytest.mark.parametrize(
     ("settings", "quality_factor"),
-    [(PLANE_STRAIN, None), (STACEY, QUALITY_FACTOR), (AXISYMMETRIC, None)],
-    ids=["c-pml", "stacey-damped", "axisymmetric"],
+    [
+        (PLANE_STRAIN, None),
+        (PLANE_STRAIN, QUALITY_FACTOR),
+        (STACEY, QUALITY_FACTOR),
+        (AXISYMMETRIC, None),
+    ],
+    ids=["c-pml", "c-pml-damped", "stacey-damped", "axisymmetric"],
 )
 def test_a_run_split_over_two_processes_records_what_one_process_does(
     tmp_path: Path,
