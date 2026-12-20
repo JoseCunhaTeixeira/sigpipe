@@ -246,9 +246,9 @@ def test_an_mpi_build_runs_each_program_under_mpirun() -> None:
     assert built.command("xmeshfem2D", run_folder) == [*MPIRUN, "-np", "1", "/opt/bin/xmeshfem2D"]
     assert MPIRUN == ("mpirun", "--bind-to", "none", "--oversubscribe")
     image = built.replace(source="image", folder=None).command("xspecfem2D", run_folder, 4)
-    assert image[image.index("--volume") - 6 : image.index("--volume")] == [
+    assert image[image.index("--volume") - 8 : image.index("--volume")] == [
         "--env", "OMPI_ALLOW_RUN_AS_ROOT=1", "--env", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1",
-        "--shm-size", "1g",
+        "--env", "HWLOC_LIBXML=0", "--shm-size", "1g",
     ]  # fmt: skip
     assert image[image.index(IMAGE) :] == [IMAGE, *MPIRUN, "-np", "4", "xspecfem2D"]
     with pytest.raises(ValueError, match="without MPI"):

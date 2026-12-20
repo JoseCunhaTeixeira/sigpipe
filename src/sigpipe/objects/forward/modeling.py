@@ -135,8 +135,15 @@ CUDA_IMAGE = f"{IMAGE}-cuda"
 # How Open MPI's mpirun launches a run's processes: unbound (bound, every run on a machine would
 # share its first cores) and as many as asked, past the machine's cores too.
 MPIRUN = ("mpirun", "--bind-to", "none", "--oversubscribe")
-# What Open MPI is told to run as root (a container's, a notebook's): it refuses root otherwise.
-MPI_ROOT_ENVIRONMENT = {"OMPI_ALLOW_RUN_AS_ROOT": "1", "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1"}
+# What Open MPI's runs are told: to run as root (a container's, a notebook's: Open MPI refuses
+# root otherwise), and to read the machine's layout, which mpirun hands each process in XML, with
+# hwloc's own parser: libxml2 2.9's (Debian's, Ubuntu's) divides by zero as it starts, which
+# SPECFEM2D's programs trap, stopping at MPI_Init.
+MPI_ENVIRONMENT = {
+    "OMPI_ALLOW_RUN_AS_ROOT": "1",
+    "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM": "1",
+    "HWLOC_LIBXML": "0",
+}
 # The shared memory an image's container gives Open MPI's processes (Docker's 64 MB by default).
 MPI_SHARED_MEMORY = "1g"
 
@@ -174,8 +181,8 @@ class Programs(Model):
         there, on `processes` (Open MPI's, more than one only for a build with it: ValueError
         otherwise): the folder's program, under MPIRUN for a build with Open MPI; or the image's,
         so, in a container that holds `run_folder` at /run, runs as the person running it (the
-        files it writes theirs) on one thread, with the GPUs for a CUDA image, Open MPI allowed
-        as root with MPI_SHARED_MEMORY, and passes a stop's SIGTERM on to the program."""
+        files it writes theirs) on one thread, with the GPUs for a CUDA image, Open MPI given
+        MPI_ENVIRONMENT and MPI_SHARED_MEMORY, and passes a stop's SIGTERM on to the program."""
         if processes > 1 and not self.mpi:
             raise ValueError(
                 f"SPECFEM2D {self.build_name} is built without MPI: a run takes one process, not "
@@ -188,7 +195,7 @@ class Programs(Model):
         gpus = ["--gpus", "all"] if self.cuda else []
         mpi: list[str] = []
         if self.mpi:
-            for name, value in MPI_ROOT_ENVIRONMENT.items():
+            for name, value in MPI_ENVIRONMENT.items():
                 mpi += ["--env", f"{name}={value}"]
             mpi += ["--shm-size", MPI_SHARED_MEMORY]
         return [

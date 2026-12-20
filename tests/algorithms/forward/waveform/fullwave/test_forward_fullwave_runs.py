@@ -1116,6 +1116,26 @@ def test_mpi_runs_are_allowed_as_root(tmp_path: Path, monkeypatch: pytest.Monkey
     assert allowed.read_text() == "OMPI_ALLOW_RUN_AS_ROOT=1\nOMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1\n"
 
 
+@pytest.mark.usefixtures("cache_folder")
+def test_mpi_runs_read_the_machines_layout_with_hwlocs_own_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # mpirun hands each process the machine's layout in XML: libxml2 2.9 (Debian's, Ubuntu's)
+    # divides by zero as it starts, which SPECFEM2D's programs trap, stopping at MPI_Init.
+    run = _run()
+    folder = tmp_path / "bin"
+    _mpi(folder, monkeypatch, tmp_path)
+    told = tmp_path / "told.log"
+    executable(
+        folder / "xspecfem2D",
+        f'env | grep "^HWLOC_LIBXML" > "{told}"\n' + _solver(run, tmp_path / "ran.log"),
+    )
+
+    runs.simulate([run])
+
+    assert told.read_text() == "HWLOC_LIBXML=0\n"
+
+
 @pytest.mark.parametrize(
     ("run_count", "cores", "split", "shared"),
     [

@@ -97,7 +97,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.programs import (
 )
 from sigpipe.objects.forward.mesh import Mesh
 from sigpipe.objects.forward.modeling import (
-    MPI_ROOT_ENVIRONMENT,
+    MPI_ENVIRONMENT,
     MPIRUN,
     TIME_DERIVATIVE_ORDERS,
     MakingRound,
@@ -1117,7 +1117,7 @@ def _execute(
         par_file.write_text(_written(par_file.read_text(), launched))
     environment = {**os.environ, "OMP_NUM_THREADS": "1"}
     if programs.mpi:
-        environment |= MPI_ROOT_ENVIRONMENT
+        environment |= MPI_ENVIRONMENT
     for program, program_processes in ((_MESHER, 1), (_SOLVER, processes)):
         check(stop)
         if program_processes > 1:
