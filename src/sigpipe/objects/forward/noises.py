@@ -1,4 +1,4 @@
-"""What a synthetic line adds to its records beside its noise: its bad traces, each a kind
+"""What a synthetic profile adds to its records beside its noise: its bad traces, each a kind
 (BadKind, applied in BAD_KINDS' order) on a receiver, with what its kind draws (Defect)."""
 
 from typing import Literal, Self

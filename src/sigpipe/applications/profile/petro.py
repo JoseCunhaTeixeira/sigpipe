@@ -1,21 +1,21 @@
-"""The petrophysical inversion of a window, then of a line.
+"""The petrophysical inversion of a window, then of a profile.
 
 A window's: a Silex model predicts the soils, their coordination numbers and the water table from
 the window's fundamental mode, over the elastic column it was trained on; the curve that
 prediction gives back, and its rock physics with depth, are saved beside it (MODEL_FILE,
 MODELED_CURVE_FILE, ROCK_PHYSICS_FILE) with its report (save_soil_report: the measures of
 sigpipe.algorithms.measures.soil of its soil column against the curve picked there, against
-sigpipe's limits, a SoilReport), so that the line's views only read files. A run's soil columns from
-before their objects saved their own files (PetroInversion_Model_0000.csv) read as none.
+sigpipe's limits, a SoilReport), so that the profile's views only read files. A run's soil columns
+from before their objects saved their own files (PetroInversion_Model_0000.csv) read as none.
 
-A line's: each window in a worker process, a window that fails kept to itself (the line's
+A profile's: each window in a worker process, a window that fails kept to itself (the profile's
 products: products.py). Stoppable: see stopping.py.
 
-The line's petrophysical views, from its windows' petrophysical inversions: the soils and their
+The profile's petrophysical views, from its windows' petrophysical inversions: the soils and their
 coordination numbers, the rock physics with depth (shear modulus and shear velocity), and the picked
 curves against those the models give back. Builders take a run folder and window folders of it
 (`units`); each needs two inverted windows, the least a section has, and returns None with fewer.
-What the line shows of them, the run's products (products.py): its sections
+What the profile shows of them, the run's products (products.py): its sections
 (PetroSections) and the Silex model's coverage of its curves with their comparison
 (PetroComparison), each figure drawn from them; the grids' math is sigpipe.algorithms.grounds.sections's.
 """
@@ -47,23 +47,23 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     range_gaps,
 )
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     STAGE_FILES,
-    LineProduct,
+    ProfileProduct,
     Stage,
     product_inputs,
     set_aside,
     window_folders,
 )
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.inversion import (
     SECTION_ELEVATION_COUNT,
     SECTION_POSITION_COUNT,
     WAVELENGTH_SUFFIX,
     check_curves,
     save_comparison_figures,
 )
-from sigpipe.applications.line.manifest import PetroOutcome, window_length
-from sigpipe.applications.line.picking import load_mode_0
+from sigpipe.applications.profile.manifest import PetroOutcome, window_length
+from sigpipe.applications.profile.picking import load_mode_0
 from sigpipe.figures.grounds import plot_petro_grid, plot_rock_physics_grids
 from sigpipe.figures.inversion import plot_petro_window
 from sigpipe.figures.style import save_figure
@@ -75,7 +75,7 @@ from sigpipe.objects.dispersion.dispersion import (
 )
 from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection
 from sigpipe.objects.grounds.petro_model import PetroGrid, PetroModel, PetroSection
-from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import RockPhysicsColumn
 from sigpipe.objects.grounds.sections import RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.inversion.silex import RangeGap, SilexCard
 from sigpipe.objects.measures.limits import SoilLimits
@@ -100,10 +100,10 @@ def load_petro_model(folder: Path) -> PetroModel | None:
     return PetroModel.load(path) if path.exists() else None
 
 
-def load_rock_physics(folder: Path) -> RockPhysicsProfile | None:
+def load_rock_physics(folder: Path) -> RockPhysicsColumn | None:
     """The rock physics of window folder `folder`'s soil column; None when it has none."""
     path = folder / ROCK_PHYSICS_FILE
-    return RockPhysicsProfile.load(path) if path.exists() else None
+    return RockPhysicsColumn.load(path) if path.exists() else None
 
 
 def load_modeled_curve(folder: Path) -> DispersionCurve | None:
@@ -209,7 +209,7 @@ def _measure(folder: Path, out: Path, card: SilexCard, limits: SoilLimits) -> Pe
 type OnWindow = Callable[[int, int, PetroOutcome], None]
 
 
-def invert_line_petro(
+def invert_profile_petro(
     run_folder: Path,
     units: Sequence[str],
     model_folder: Path,
@@ -231,7 +231,7 @@ def invert_line_petro(
     check_silex_model(model_folder)
     check_silex_installed()
     outcomes: dict[str, PetroOutcome] = {}
-    one_thread_each()  # the workers are the cores the line takes (TensorFlow's pools among them)
+    one_thread_each()  # the workers are the cores the profile takes (TensorFlow's pools among them)
     with ProcessPoolExecutor(
         max_workers=max(1, min(workers, len(units))),
         initializer=start_worker,
@@ -286,11 +286,11 @@ def _invert_timed(
     return model, inverted, time.perf_counter() - start
 
 
-class PetroSections(LineProduct):
-    """The line's soils and coordination numbers (`petro_grid` of
+class PetroSections(ProfileProduct):
+    """The profile's soils and coordination numbers (`petro_grid` of
     sigpipe.algorithms.grounds.sections.petro) and each rock-physics quantity two windows hold (its
-    `rock_physics_grid`), as the windows' columns and smoothed along the line over a fraction of a
-    window's length; none with fewer than two soil columns."""
+    `rock_physics_grid`), as the windows' columns and smoothed along the profile over a fraction of
+    a window's length; none with fewer than two soil columns."""
 
     FILE: ClassVar[str] = "PetroInversion_Sections_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"
@@ -302,13 +302,13 @@ class PetroSections(LineProduct):
     rock_physics_smoothed: dict[RockPhysicsQuantity, RockPhysicsGrid] = Field(default_factory=dict)
 
 
-class PetroComparison(LineProduct):
+class PetroComparison(ProfileProduct):
     """The Silex model the windows' soil columns were inverted with, what it was trained on
     (`card`, which names it; None while no model is known), how each window's picked fundamental
     mode falls outside its range (`range_gaps` of
     sigpipe.algorithms.inversion.dispersion.petro.catalog, by window; none when it covers it), and
     those modes against the curves the soil columns give back (`comparison_grids` of
-    sigpipe.applications.line.petro; None with fewer than two)."""
+    sigpipe.applications.profile.petro; None with fewer than two)."""
 
     FILE: ClassVar[str] = "PetroInversion_Comparison_0000.hdf5"
     STAGE: ClassVar[Stage] = "petro_inversion"
@@ -319,7 +319,7 @@ class PetroComparison(LineProduct):
     comparison: ComparisonGrids | None = None
 
 
-# The figures of the line a petrophysical run saves: the views not smoothed laterally and by
+# The figures of the profile a petrophysical run saves: the views not smoothed laterally and by
 # frequency; smoothed, "_lateralsmooth" before ".png"; by wavelength, "_wavelength".
 SECTION_FIGURE = "PetroInversion_Section_0000.png"
 ROCK_PHYSICS_FIGURE = "PetroInversion_RockPhysicsSection_0000.png"
@@ -342,20 +342,20 @@ def rock_physics_grids(
     window_length_m: float | None = None,
 ) -> dict[RockPhysicsQuantity, RockPhysicsGrid]:
     """Each quantity's (ROCK_PHYSICS_FIELDS) grid of the rock physics the window folders of `units`
-    hold (rock_physics_grid), each window's soil column and profile read once; the quantities two
-    windows hold, none otherwise."""
+    hold (rock_physics_grid), each window's soil column and its rock physics read once; the
+    quantities two windows hold, none otherwise."""
     models: list[PetroModel] = []
-    profiles: list[RockPhysicsProfile] = []
+    rock_physics_columns: list[RockPhysicsColumn] = []
     for unit in units:
         model = load_petro_model(run_folder / unit)
-        profile = None if model is None else load_rock_physics(run_folder / unit)
-        if model is not None and profile is not None:
+        physics = None if model is None else load_rock_physics(run_folder / unit)
+        if model is not None and physics is not None:
             models.append(model)
-            profiles.append(profile)
+            rock_physics_columns.append(physics)
     grids: dict[RockPhysicsQuantity, RockPhysicsGrid | None] = {
         quantity: rock_physics_grid(
             models,
-            profiles,
+            rock_physics_columns,
             quantity,
             lateral_smoothing,
             window_length_m,
@@ -391,7 +391,7 @@ def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
     """The figures of `product`, at run folder `run_folder`'s root:
     the soils and coordination numbers with the water table (plot_petro_grid, SECTION_FIGURE) and
     the rock physics stacked (plot_rock_physics_grids, ROCK_PHYSICS_FIGURE), as the windows' columns
-    and smoothed along the line (smoothed_name). Those from before removed."""
+    and smoothed along the profile (smoothed_name). Those from before removed."""
     soils = {SECTION_FIGURE: product.soils, smoothed_name(SECTION_FIGURE): product.soils_smoothed}
     rock_physics = {
         ROCK_PHYSICS_FIGURE: product.rock_physics,
@@ -409,7 +409,7 @@ def save_petro_figures(run_folder: Path, product: PetroSections) -> None:
 
 
 def comparison_grids(run_folder: Path, units: Sequence[str]) -> ComparisonGrids | None:
-    """The fundamental modes picked along the line against the curves the models give back,
+    """The fundamental modes picked along the profile against the curves the models give back,
     over the window folders holding both."""
     observed: list[DispersionCurve] = []
     predicted: list[DispersionCurve] = []

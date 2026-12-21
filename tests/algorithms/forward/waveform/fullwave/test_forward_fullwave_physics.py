@@ -1,6 +1,6 @@
 """The full-wave shots' physics (shots), run by SPECFEM2D (slow; skipped without it), in both
 geometries, plane strain under C-PML (meshed free-form and in rows) and under Stacey's condition
-(on the line drawn as a model, its edges on the model's sides).
+(on the profile drawn as a model, its edges on the model's sides).
 A layer over a half-space images, in an elastic run, its true mode 0, the column's curve of
 sigpipe's dispersion forward (exact there; Q's effect is PACo's), wherever three of its
 wavelengths fit the spread, and its run neither grows nor changes with a finer, deeper mesh made
@@ -23,7 +23,7 @@ from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet, Sinusoid, Wavelet
 from sigpipe.objects.grounds.drawing import Drawing, DrawnGround, Interface, Layer, ModeledGround
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityModel
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("specfem2d_cache")]
@@ -37,7 +37,7 @@ LAYER = layered(
     compressional_velocities_m_per_s=(300.0, 900.0),
     densities_kg_per_m3=(1_800.0, 2_000.0),
 )
-# A thin stiff crust over a soft layer, over a stiffer half-space: the PACo library's line 136's
+# A thin stiff crust over a soft layer, over a stiffer half-space: the PACo library's profile 136's
 # ground.
 CRUST = layered(
     thicknesses_m=(1.0, 7.5, 1_000.0),
@@ -127,9 +127,9 @@ def _record(
     return record
 
 
-def _line_ground(settings: Specfem2D, folder: Path) -> ModeledGround:
-    """The ground of the line of a shot at x = -5 m and receivers at x = 0 to 47 m: LAYER; under
-    Stacey's condition, whose edges reflect where they stand, LAYER drawn as the line's model,
+def _profile_ground(settings: Specfem2D, folder: Path) -> ModeledGround:
+    """The ground of the profile of a shot at x = -5 m and receivers at x = 0 to 47 m: LAYER; under
+    Stacey's condition, whose edges reflect where they stand, LAYER drawn as the profile's model,
     framed 20 m past its shot and its last receiver (its background, none, read from `folder`):
     its edges on the model's sides, which a finer mesh does not move."""
     if settings.absorbing_boundary != "stacey":
@@ -156,7 +156,7 @@ def test_a_layer_over_a_half_space_images_its_true_mode_0(
     # rows too) and under Stacey's condition, where a sidelobe clears the picker's floor.
     receiver_positions_m = np.arange(48) * 1.0
     full = _record(
-        _line_ground(settings, tmp_path),
+        _profile_ground(settings, tmp_path),
         receiver_positions_m,
         -5.0,
         1.5,
@@ -196,7 +196,7 @@ def test_a_finer_deeper_mesh_changes_a_layers_run_little(
     # A finer mesh (8 points a wavelength) twice as deep, made the same way, changes it little:
     # the run as it is run, attenuated (Q 30).
     receiver_positions_m = np.arange(48) * 1.0
-    ground = _line_ground(settings, tmp_path)
+    ground = _profile_ground(settings, tmp_path)
     full = _record(ground, receiver_positions_m, -5.0, 1.5, settings)
     monkeypatch.setattr(mesh, "DEPTH_IN_WAVELENGTHS", 2.0)
     finer = _record(
@@ -300,8 +300,8 @@ def test_a_sinusoids_run_holds_and_dies_away() -> None:
 
 @pytest.mark.parametrize("settings", [AXISYMMETRIC, PLANE_STRAIN], ids=["axisymmetric", "plane"])
 def test_a_buried_shot_recorded_in_a_borehole_runs_and_holds(settings: Specfem2D) -> None:
-    # A shot 2 m down, 5 m before a line on the surface, one of its receivers (at 12 m) 8 m down in
-    # a borehole, 3 m into the half-space; a band of 10 to 30 Hz, the layer's surface waves 5 to
+    # A shot 2 m down, 5 m before a profile on the surface, one of its receivers (at 12 m) 8 m down
+    # in a borehole, 3 m into the half-space; a band of 10 to 30 Hz, the layer's surface waves 5 to
     # 20 m long: the run falls away without ringing on, and the borehole reads its waves far
     # weaker than its neighbours on the surface.
     receiver_positions_m = np.arange(24) * 1.0
@@ -393,7 +393,7 @@ def test_a_fault_shot_runs_on_the_mesh_that_follows_it(settings: Specfem2D) -> N
     # from the shot, the fault 14 m from the last of them, image the left column's true mode 0 as
     # a layer's run does (MODE_0_TOLERANCE of it at each frequency three wavelengths fit in their
     # 31 m, at most 10 % of them missing: the fault's echo reaches them).
-    ground = LineGround(
+    ground = ProfileGround(
         change=LateralChange.FAULT,
         left=LAYER.column(0.0),
         right=SOFT.column(0.0),

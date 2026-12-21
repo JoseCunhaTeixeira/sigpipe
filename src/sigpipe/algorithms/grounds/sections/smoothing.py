@@ -1,8 +1,8 @@
-"""A section smoothed along the line: the columns it has (`smoothed_positions`), a window's length
-when not known (`default_window`), values smoothed (`smoothed`: each window's value the median of
-its and its neighbours', linear between windows, then a Gaussian) and categories (`smoothed_categories`:
-the largest signed distance wins, no Gaussian), and a figure's name once smoothed
-(`smoothed_name`)."""
+"""A section smoothed along the profile: the columns it has (`smoothed_positions`), a window's
+length when not known (`default_window`), values smoothed (`smoothed`: each window's value the
+median of its and its neighbours', linear between windows, then a Gaussian) and categories
+(`smoothed_categories`: the largest signed distance wins, no Gaussian), and a figure's name once
+smoothed (`smoothed_name`)."""
 
 import warnings
 from typing import cast
@@ -12,7 +12,7 @@ from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 
 from sigpipe.objects.grounds.velocity_model import steps_at
 
-# A figure smoothed along the line: "_lateralsmooth" before its ".png" (smoothed_name).
+# A figure smoothed along the profile: "_lateralsmooth" before its ".png" (smoothed_name).
 SMOOTHED_SUFFIX = "_lateralsmooth"
 # A window's length when not given: MASW windows are commonly about eight steps long.
 STEPS_PER_WINDOW = 8
@@ -24,7 +24,7 @@ SMOOTHED_FRACTION = 1 / 3
 def smoothed_positions(
     window_positions_m: np.ndarray, at_least: int = 0, max_position_count: int | None = None
 ) -> np.ndarray:
-    """The columns of a section smoothed along the line: every half of the windows' smallest step
+    """The columns of a section smoothed along the profile: every half of the windows' smallest step
     (each window two columns at least), `at_least` of them, `max_position_count` at most (None:
     no most; a smoothed section is spread over metres, not columns)."""
     step_m = (
@@ -60,11 +60,12 @@ def smoothed(
     window_length_m: float,
     empty: np.ndarray | None = None,
 ) -> np.ndarray:
-    """`values` (a row per window at `window_positions_m`, NaN where it has none) along the line at
-    `positions_m`: each window's value the median of its and its two neighbours' (one odd model
+    """`values` (a row per window at `window_positions_m`, NaN where it has none) along the profile
+    at `positions_m`: each window's value the median of its and its two neighbours' (one odd model
     does not spread); between windows, linear from those holding a value; then a Gaussian along
-    the line whose full width at half height is SMOOTHED_FRACTION of `window_length_m`, a window's
-    length. The cells `empty` (above the ground) left empty, and none of them weighed in."""
+    the profile whose full width at half height is SMOOTHED_FRACTION of `window_length_m`, a
+    window's length. The cells `empty` (above the ground) left empty, and none of them weighed
+    in."""
     out = _interpolated(values, window_positions_m, positions_m, empty)
     step_m = float(positions_m[1] - positions_m[0]) if positions_m.size > 1 else 1.0
     sigma = SMOOTHED_FRACTION * window_length_m / (2 * np.sqrt(2 * np.log(2))) / step_m
@@ -79,7 +80,7 @@ def smoothed(
 
 
 def _median_of_three(values: np.ndarray) -> np.ndarray:
-    """Each window's values (a row each) the median of its and its two neighbours' (the line's
+    """Each window's values (a row each) the median of its and its two neighbours' (the profile's
     ends their own twice), NaN left out."""
     padded = np.pad(np.asarray(values, dtype=float), ((1, 1), (0, 0)), mode="edge")
     with warnings.catch_warnings():
@@ -114,8 +115,8 @@ def smoothed_categories(
     empty: np.ndarray | None = None,
 ) -> np.ndarray:
     """Categories (`labels`, a row per window at `window_positions_m`, a label per cell
-    `depth_step_m` apart down its column, -1 where it has none) along the line at `positions_m`, as
-    `smoothed` takes values along it before its Gaussian: each category's signed distance to its
+    `depth_step_m` apart down its column, -1 where it has none) along the profile at `positions_m`,
+    as `smoothed` takes values along it before its Gaussian: each category's signed distance to its
     edges (inside it, how far to another; outside, minus how far to it) the median of a window's
     and its neighbours', linear between windows, the largest winning among those the two windows
     around hold there. A boundary deeper in one window than in the next runs straight between
@@ -185,5 +186,5 @@ def _cells_to_false(mask: np.ndarray) -> np.ndarray:
 
 
 def smoothed_name(name: str) -> str:
-    """A figure's name smoothed along the line: "_lateralsmooth" before its ".png"."""
+    """A figure's name smoothed along the profile: "_lateralsmooth" before its ".png"."""
     return name.removesuffix(".png") + SMOOTHED_SUFFIX + ".png"

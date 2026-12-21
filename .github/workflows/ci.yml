@@ -61,8 +61,8 @@ jobs:
         run: uv sync --locked
       - name: Build the core
         run: uv pip install ./core
-      - name: Import the line runner
-        run: uv run --no-sync python -c "import sigpipe.applications.line.runner"
+      - name: Import the profile runner
+        run: uv run --no-sync python -c "import sigpipe.applications.profile.runner"
       - name: Run the locks' and the staged writes' tests, and the core's
         run: >-
           uv run --no-sync pytest tests/running/test_locking.py tests/running/test_stopping.py

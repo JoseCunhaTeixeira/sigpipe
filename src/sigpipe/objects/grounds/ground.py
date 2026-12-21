@@ -1,8 +1,8 @@
-"""A seismic ground along a line, as the forward models read it (Ground): its column under any
+"""A seismic ground along a profile, as the forward models read it (Ground): its column under any
 position. One column everywhere (VelocityModel), a section's nearest column (VelocitySection), a
-grid's (VelocityGrid), or a line's two columns and the change between them (LineGround: varying
-along the line or not). Beyond the span a ground changes within, its column is its end's. A grid
-or a section may be a file (GridFile, SectionFile)."""
+grid's (VelocityGrid), or a profile's two columns and the change between them (ProfileGround:
+varying along the profile or not). Beyond the span a ground changes within, its column is its end's.
+A grid or a section may be a file (GridFile, SectionFile)."""
 
 import math
 from enum import StrEnum
@@ -17,20 +17,20 @@ from sigpipe.objects.model import Model
 
 
 class Ground(Protocol):
-    """A ground along a line: its column under any position (m along the line), the span beyond
-    which it does not change, and its slowest shear velocity."""
+    """A ground along a profile: its column under any position (m along the profile), the span
+    beyond which it does not change, and its slowest shear velocity."""
 
     def column(self, position_m: float) -> VelocityModel: ...
 
     @property
     def span_m(self) -> tuple[float, float] | None:
-        """The span (m along the line) the ground changes within: beyond it, on either side, one
+        """The span (m along the profile) the ground changes within: beyond it, on either side, one
         column (None: one column everywhere)."""
         ...
 
 
 class LateralChange(StrEnum):
-    """How a line's ground changes along it."""
+    """How a profile's ground changes along it."""
 
     NONE = "none"  # it does not
     VARYING = "varying"  # smoothly, along all of it
@@ -53,9 +53,9 @@ def deeper_layers(layer_count: int) -> range:
 
 
 class Variation(Model):
-    """A ground's smooth variation along a line: each layer's thickness (above the half-space) and
-    velocities times a factor that changes with the position, the same beyond `span_m` (m) as at its
-    nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
+    """A ground's smooth variation along a profile: each layer's thickness (above the half-space)
+    and velocities times a factor that changes with the position, the same beyond `span_m` (m) as at
+    its nearer end. A factor is exp(A·Σ w·sin(2πx/λ + φ)), its curve's terms' weights summing to 1:
     within e^±A of 1, and its logarithm changing by A·2π/λ a metre at most. `thickness_curves`
     holds a curve for each layer above the half-space, `velocity_curves` one for each layer, the
     half-space last. `trend` the logarithm of how many times the deeper layers' thickness changes from the span's
@@ -103,14 +103,14 @@ class Variation(Model):
         )
 
 
-class LineGround(Model):
-    """The ground along a line: `left` at its start and `right` where it has changed, the `change`
-    at `change_start_m` or between `change_start_m` and `change_end_m` (m along the line), and its
-    smooth `variation` (None: none) over all of it. The variation's layers are those of `left` and
-    `right`, the grounds the change is between: the column under a position is the variation's
-    there."""
+class ProfileGround(Model):
+    """The ground along a profile: `left` at its start and `right` where it has changed, the
+    `change` at `change_start_m` or between `change_start_m` and `change_end_m` (m along the
+    profile), and its smooth `variation` (None: none) over all of it. The variation's layers are
+    those of `left` and `right`, the grounds the change is between: the column under a position is
+    the variation's there."""
 
-    kind: Literal["line"] = "line"
+    kind: Literal["profile"] = "profile"
     change: LateralChange
     left: VelocityModel
     right: VelocityModel
@@ -135,7 +135,7 @@ class LineGround(Model):
         return self
 
     def column(self, position_m: float) -> VelocityModel:
-        """The column under `position_m` (m along the line): `left` before the change and `right`
+        """The column under `position_m` (m along the profile): `left` before the change and `right`
         after it, a channel's `right` over its span only; varied there (Variation), each layer's
         density its own (no relation ties it to the velocities). It stands at `position_m` on
         that ground's elevation, as every ground's column does, with no spread (None: a truth has
@@ -180,16 +180,16 @@ class LineGround(Model):
         return min(ends), max(ends)
 
 
-# Any of the kinds of ground, as a model's field holds one (a modeler's, a line's truth), read
+# Any of the kinds of ground, as a model's field holds one (a modeler's, a profile's truth), read
 # back as its kind.
 type AnyGround = Annotated[
-    VelocityModel | VelocitySection | VelocityGrid | LineGround, Field(discriminator="kind")
+    VelocityModel | VelocitySection | VelocityGrid | ProfileGround, Field(discriminator="kind")
 ]
 
 
 class GridFile(Model):
     """A ground on a grid, its file (a VelocityGrid, saved in HDF5): `path`, relative to whatever
-    names the file (a line's description, a drawing's folder) or absolute."""
+    names the file (a profile's description, a drawing's folder) or absolute."""
 
     kind: Literal["grid"] = "grid"
     path: Path

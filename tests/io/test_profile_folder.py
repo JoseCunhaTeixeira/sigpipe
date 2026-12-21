@@ -76,21 +76,21 @@ def test_a_profile_is_named_as_its_caller_names_it(records_folder: Path, tmp_pat
     # what refuses it.
     folder = shutil.copytree(records_folder / "shots", tmp_path / "records")
 
-    assert read_profile(folder, "made").name == "made"
+    assert read_profile(folder, "modeled").name == "modeled"
     assert read_profile(folder).name == "records"
     (folder / RECEIVER_POSITIONS_FILE).unlink()
-    with pytest.raises(ValueError, match=f"^Profile 'made' has no {RECEIVER_POSITIONS_FILE}"):
-        read_profile(folder, "made")
+    with pytest.raises(ValueError, match=f"^Profile 'modeled' has no {RECEIVER_POSITIONS_FILE}"):
+        read_profile(folder, "modeled")
     # Its folder gone: refused by its folder, the folder beside it no records folder to list.
     gone = tmp_path / "gone"
     with pytest.raises(
-        ValueError, match=f"^Profile 'made' has no folder: {gone} does not exist\\.$"
+        ValueError, match=f"^Profile 'modeled' has no folder: {gone} does not exist\\.$"
     ):
-        read_profile(gone, "made")
+        read_profile(gone, "modeled")
 
 
 def test_a_profile_whose_records_differ_is_refused(records_folder: Path, tmp_path: Path) -> None:
-    # A line's records share their sampling rate and its receivers: one at another rate, or with
+    # A profile's records share their sampling rate and its receivers: one at another rate, or with
     # a trace fewer than the receivers, and the profile is refused, saying which.
     def record(path: Path, trace_count: int, sampling: float) -> None:
         traces = [
@@ -435,7 +435,7 @@ def test_a_profile_interrupted_while_written_leaves_nothing(
 
 
 def test_a_profile_off_its_line_is_not_written(tmp_path: Path) -> None:
-    # Its positions files hold x_m and z_m: a line at y_m 2 would be moved to 0.
+    # Its positions files hold x_m and z_m: a profile at y_m 2 would be moved to 0.
     off: dict[str, Stream] = {}
     for name, shot in _shots().items():
         acquisition = known_acquisition(shot.acquisition)

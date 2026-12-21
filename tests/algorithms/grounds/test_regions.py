@@ -1,6 +1,6 @@
 """A ground as a full-wave mesh follows it (algorithms.grounds.regions and rasters): its
-boundaries over a span of a line and the top of its half-space there, the region each
-point lies in and the material a region holds there, for a column, a line's ground (a fault, a
+boundaries over a span of a profile and the top of its half-space there, the region each
+point lies in and the material a region holds there, for a column, a profile's ground (a fault, a
 channel, a variation), a section (its cliffs), a grid (a raster: its surface alone) and a
 drawing."""
 
@@ -22,7 +22,7 @@ from sigpipe.algorithms.grounds.regions import (
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.drawing import Circle, Drawing, Interface, Layer
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocitySection
 
 THIN = layered(
@@ -47,8 +47,8 @@ NO_DENSITIES = THIN.replace(densities_kg_per_m3=None)
 NO_CENTRES = np.zeros((1, 2))
 
 
-def _fault(change: LateralChange = LateralChange.FAULT, end_m: float = 12.3) -> LineGround:
-    return LineGround(
+def _fault(change: LateralChange = LateralChange.FAULT, end_m: float = 12.3) -> ProfileGround:
+    return ProfileGround(
         change=change,
         left=THIN.column(0.0),
         right=THICKER.column(0.0),
@@ -104,8 +104,8 @@ def test_a_channel_is_two_vertical_lines_and_three_stretches() -> None:
 
 
 def test_a_varied_grounds_interfaces_are_smooth_and_follow_its_variation() -> None:
-    ground = LineGround.model_validate(
-        json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
+    ground = ProfileGround.model_validate(
+        json.loads((DATA / "drawn_profile_grounds.json").read_text(encoding="utf-8"))["varying"]
     )
     found = boundaries(ground, 0.0, 45.0)
     assert found.interfaces and all(interface.smooth for interface in found.interfaces)
@@ -118,8 +118,8 @@ def test_a_varied_grounds_interfaces_are_smooth_and_follow_its_variation() -> No
 def test_a_varied_grounds_interfaces_turn_where_its_variation_ends() -> None:
     # Past its span a variation holds its ends' factors: each interface turns there, a corner of
     # its own, and runs straight beyond it, no interface bending across the turn.
-    ground = LineGround.model_validate(
-        json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
+    ground = ProfileGround.model_validate(
+        json.loads((DATA / "drawn_profile_grounds.json").read_text(encoding="utf-8"))["varying"]
     )
     found = boundaries(ground, -20.0, 65.0)
     stretches = sorted(
@@ -290,8 +290,8 @@ def test_the_region_of_a_point_of_a_section_is_a_layer_of_its_nearest_column() -
 def test_a_regions_material_is_its_layers_and_a_variations_factor_there() -> None:
     found = region_properties(THREE, 1, _points((0.0, -3.0), (4.0, -3.0)), NO_CENTRES)
     np.testing.assert_array_equal(found, [[120.0, 120.0], [300.0, 300.0], [1_700.0, 1_700.0]])
-    ground = LineGround.model_validate(
-        json.loads((DATA / "drawn_line_grounds.json").read_text(encoding="utf-8"))["varying"]
+    ground = ProfileGround.model_validate(
+        json.loads((DATA / "drawn_profile_grounds.json").read_text(encoding="utf-8"))["varying"]
     )
     x_m = np.array([3.0, 11.0, 29.0])
     for layer in range(ground.left.layer_count):

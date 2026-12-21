@@ -16,7 +16,7 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
 )
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.modeling import MakingTime
+from sigpipe.objects.forward.modeling import ModelingTime
 from sigpipe.objects.records.stream import Stream
 from sigpipe.running.tasks import ProgressCallback, threaded
 
@@ -156,7 +156,7 @@ def specfem_stub() -> Callable[[runs.Run], np.ndarray]:
 @pytest.fixture
 def specfem_runs(monkeypatch: pytest.MonkeyPatch) -> list[runs.Run]:
     """The runs asked of SPECFEM2D, the stub's seismograms standing for its, and the stub's dumps
-    for the frames of those with frames (stub_dumps); a making's trials taking no time
+    for the frames of those with frames (stub_dumps); a modeling's trials taking no time
     (stub_time_runs)."""
     asked: list[runs.Run] = []
 
@@ -184,8 +184,8 @@ def stub_time_runs(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,  # noqa: ARG001
-) -> MakingTime:
-    """The making of `given` on `workers` cores as the stub tries it: no trial, no time."""
+) -> ModelingTime:
+    """The modeling of `given` on `workers` cores as the stub tries it: no trial, no time."""
     if on_progress is not None:
         on_progress(0, 0)
-    return runs.making_time(workers, len({run.key for run in given}), 0, [])
+    return runs.modeling_time(workers, len({run.key for run in given}), 0, [])

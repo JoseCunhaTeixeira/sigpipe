@@ -1,4 +1,4 @@
-"""A line's SPECFEM2D run's mesh along the line (plot_run_mesh)."""
+"""A profile's SPECFEM2D run's mesh along the profile (plot_run_mesh)."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -27,7 +27,7 @@ _MARKED = RED
 
 
 def plot_run_mesh(run: MeshedRun) -> Figure:
-    """`run`'s mesh along the line, x along it and the elevation upward at equal scales: its
+    """`run`'s mesh along the profile, x along it and the elevation upward at equal scales: its
     elements thinly outlined, each filled by its Vs at its center GLL point (terrain to its
     brown, as a ground's; its color bar in m/s), its absorbing layers veiled in white (C-PML) or
     its absorbing edges drawn (Stacey's condition; free edges, nothing), its source a star and its

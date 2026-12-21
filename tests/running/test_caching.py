@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from synthetic import line_processing, run_synthetic_line, with_step
+from synthetic import profile_processing, run_synthetic_profile, with_step
 
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     IMAGE_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
@@ -18,14 +18,14 @@ from sigpipe.applications.line.folder import (
     record_folder,
     window_folder,
 )
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
-from sigpipe.applications.line.runner import window_key
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RunManifest
+from sigpipe.applications.profile.runner import window_key
 from sigpipe.objects.acquisition.window import Window
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.running import caching
 from sigpipe.running.caching import Cache, using
 
-ACTIVE = line_processing("active")
+ACTIVE = profile_processing("active")
 
 
 def _images(run_folder: Path) -> dict[str, bytes]:
@@ -38,12 +38,12 @@ def test_a_run_made_again_takes_its_images_from_the_cache(
     cache = Cache(folder=tmp_path / "cache", max_bytes=1 << 30)
 
     with using(cache):
-        first = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
-        again = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+        first = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
+        again = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     other = with_step(ACTIVE, DispersionPhaseShift, max_frequency_hz=40.0)
     with using(cache):
-        changed = run_synthetic_line(records_folder, processing_folder, "shots", other)
-    outside = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+        changed = run_synthetic_profile(records_folder, processing_folder, "shots", other)
+    outside = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
 
     assert not any(window.cached for window in first.windows)
     assert all(window.cached for window in again.windows) and again.windows
@@ -68,7 +68,7 @@ def test_a_run_whose_cache_fails_after_its_windows_keeps_them(
 
     # Every window finished, then the cache's trim failed: the run kept, failed, with them.
     with using(Cache(folder=tmp_path / "cache", max_bytes=1 << 30)), pytest.raises(PermissionError):
-        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+        run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
 
     (folder,) = (processing_folder / "shots").iterdir()
     manifest = RunManifest.load(folder / MANIFEST_FILE)
@@ -84,8 +84,8 @@ def test_a_run_taken_from_the_cache_counts_its_windows_one_by_one_from_none(
     seen: list[tuple[int, int]] = []
 
     with using(cache):
-        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
-        again = run_synthetic_line(
+        run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
+        again = run_synthetic_profile(
             records_folder,
             processing_folder,
             "shots",
@@ -109,8 +109,8 @@ def test_a_window_given_its_own_steps_is_made_again_the_others_taken_from_the_ca
     banded = ACTIVE.replace(window_steps={window_folder(5.5): own})
 
     with using(cache):
-        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
-        changed = run_synthetic_line(records_folder, processing_folder, "shots", banded)
+        run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
+        changed = run_synthetic_profile(records_folder, processing_folder, "shots", banded)
 
     cached = {window.folder: window.cached for window in changed.windows}
     assert cached == {window_folder(2.5): True, window_folder(5.5): False, window_folder(8.5): True}
@@ -119,7 +119,7 @@ def test_a_window_given_its_own_steps_is_made_again_the_others_taken_from_the_ca
 def test_the_key_holds_the_windows_steps_and_its_records_content(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     run_folder = find_run(manifest.run_id, processing_folder)
     window = Window.load(run_folder / manifest.windows[0].folder / WINDOW_FILE)
     records = run_folder / RECORDS_FOLDER

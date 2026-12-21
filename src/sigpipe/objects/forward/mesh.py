@@ -1,6 +1,6 @@
 """A SPECFEM2D run's mesh (Mesh: the mesher's, algorithms.forward.waveform.fullwave.mesh), the
-mesh of a line's run placed along the line (MeshedRun: its source, its stations and the shots it
-makes), a run's plan (RunPlan: what it meshes, where its shot and stations are) and where its
+mesh of a profile's run placed along the profile (MeshedRun: its source, its stations and the shots
+it models), a run's plan (RunPlan: what it meshes, where its shot and stations are) and where its
 mesh lies before it is made (MeshLayout)."""
 
 from typing import Annotated, ClassVar
@@ -40,14 +40,14 @@ class Mesh(Model):
 
 
 class MeshedRun(Model):
-    """The `mesh` of a line's SPECFEM2D run, placed along the line: its r or x from the shot at
-    `shot_position_m` (m along the line; 0 for a run of a ground the same all along, which makes
-    each of its shots at their receivers' distances from it: the run's own frame), its z the
+    """The `mesh` of a profile's SPECFEM2D run, placed along the profile: its r or x from the shot
+    at `shot_position_m` (m along the profile; 0 for a run of a ground the same all along, which
+    models each of its shots at their receivers' distances from it: the run's own frame), its z the
     elevation; its source and stations (`source_position_m`, 2, and `station_positions_m`, n,
-    2: r or x, and z in m, as the run places them), the line's shots it makes (`shot_indices`,
+    2: r or x, and z in m, as the run places them), the profile's shots it models (`shot_indices`,
     from 0 in their order: one, or every shot at one depth of a ground the same all along),
     whether it is `folded` (its RunPlan's: a ground the same all along, the run in its own frame,
-    its stations at the receivers' distances from each shot it makes, the shot's other side their
+    its stations at the receivers' distances from each shot it models, the shot's other side their
     mirror) and its `absorbing_boundary`: the layers of the mesh's pml_regions (C-PML), or its
     absorbing_edges under Stacey's condition (no layer past them), or none (its edges
     free)."""
@@ -74,7 +74,7 @@ class MeshLayout(Model):
     section) and z the elevation (m): whether it is `axisymmetric` (a side's; else a section's),
     its ends `left_m` (0 on the axis) and `right_m`, the inner sides of its PML beside it
     (`left_pml_m`, -inf beside the axis, and `right_pml_m`) and the top of the bottom one
-    (`pml_top_m`), its `bottom_m`; the ground's `boundaries` over it (m along the line); the
+    (`pml_top_m`), its `bottom_m`; the ground's `boundaries` over it (m along the profile); the
     `source_position_m` (r, z), the distance from it of the nearest station (`nearest_station_m`, by its
     offset and its depth) and an element's longest edge for each m/s of the slowest S wave at its
     points (`size_per_velocity_s`, s)."""
@@ -93,13 +93,13 @@ class MeshLayout(Model):
 
 
 class RunPlan(Model):
-    """A run that makes shots: its `ground` (the one it meshes, read at its shot's position plus
+    """A run that models shots: its `ground` (the one it meshes, read at its shot's position plus
     r), its shot's position (`shot_position_m`, m along that ground) and depth (`source_depth_m`,
     m below the surface there), its stations (`station_positions_m`, m from the shot, signed
     across a section) and their depths (`station_depths_m`, m below the surface where each is),
     whether it is `folded`: its receivers read by their distance from the shot, the shot's other
     side the mirror of its stations' (a ground the same all along); and the model's frame it
-    covers whole, its PML around it (a drawing's; None: a ground along the whole line, cut around
+    covers whole, its PML around it (a drawing's; None: a ground along the whole profile, cut around
     the stations): the frame's span from the shot (`frame_span_m`, m, signed; a folded run's, its
     side's, out to the frame's end farthest from any of its shots) and its depth (`frame_depth_m`,
     m down from elevation 0)."""

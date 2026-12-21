@@ -1,8 +1,8 @@
 """The kinds of ground the forward models read (objects.grounds.ground's Ground): one column everywhere
 (VelocityModel), a section's nearest column (VelocitySection), a grid's (VelocityGrid) and a
-line's two grounds and the change between them (LineGround); each one's column under a position,
-the span beyond which it does not change and its slowest shear velocity; a ground on a grid and
-back."""
+profile's two grounds and the change between them (ProfileGround); each one's column under a
+position, the span beyond which it does not change and its slowest shear velocity; a ground on a
+grid and back."""
 
 import math
 
@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from layered_grounds import SOFT, STIFF, layered, layers_of
 
-from sigpipe.objects.grounds.ground import LateralChange, LineGround, Variation
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround, Variation
 from sigpipe.objects.grounds.velocity_model import (
     HALF_SPACE_THICKNESS_M,
     VelocityGrid,
@@ -31,15 +31,15 @@ VARIATION = Variation(
 )
 
 
-def _line(
+def _profile(
     change: LateralChange,
     left: VelocityModel,
     right: VelocityModel,
     change_start_m: float,
     change_end_m: float,
     variation: Variation | None = None,
-) -> LineGround:
-    return LineGround(
+) -> ProfileGround:
+    return ProfileGround(
         change=change,
         left=left,
         right=right,
@@ -64,43 +64,45 @@ def test_a_velocity_model_is_one_column_everywhere_placed_under_the_position() -
 
 
 def test_a_fault_is_its_left_before_its_start_and_its_right_from_it() -> None:
-    line = _line(LateralChange.FAULT, SOFT, STIFF, 10.0, 10.0)
+    profile = _profile(LateralChange.FAULT, SOFT, STIFF, 10.0, 10.0)
 
-    assert layers_of(line.column(9.9)) == layers_of(SOFT)
-    assert layers_of(line.column(10.0)) == layers_of(STIFF)
-    assert line.column(12.0).position.x_m == 12.0
+    assert layers_of(profile.column(9.9)) == layers_of(SOFT)
+    assert layers_of(profile.column(10.0)) == layers_of(STIFF)
+    assert profile.column(12.0).position.x_m == 12.0
 
 
 def test_a_channel_is_its_right_between_its_start_and_its_end_only() -> None:
-    line = _line(LateralChange.CHANNEL, SOFT, STIFF, 10.0, 20.0)
+    profile = _profile(LateralChange.CHANNEL, SOFT, STIFF, 10.0, 20.0)
 
-    inside = [layers_of(line.column(position)) == layers_of(STIFF) for position in (9.0, 10.0, 20.0, 21.0)]  # fmt: skip
+    inside = [layers_of(profile.column(position)) == layers_of(STIFF) for position in (9.0, 10.0, 20.0, 21.0)]  # fmt: skip
     assert inside == [False, True, True, False]
 
 
-def test_a_line_grounds_column_stands_at_its_position_with_no_spread() -> None:
+def test_a_profile_grounds_column_stands_at_its_position_with_no_spread() -> None:
     # A truth has no spread: not known (None), never 0.
     spread = SOFT.replace(shear_velocity_stds_m_per_s=np.array([1.0, 2.0, 3.0]))
-    line = _line(LateralChange.NONE, spread, spread, 0.0, 0.0)
+    profile = _profile(LateralChange.NONE, spread, spread, 0.0, 0.0)
 
-    column = line.column(7.5)
+    column = profile.column(7.5)
 
     assert (column.position.x_m, column.position.y_m, column.position.z_m) == (7.5, 0.0, 0.0)
     assert column.shear_velocity_stds_m_per_s is None
 
 
-def test_a_line_grounds_column_keeps_its_grounds_elevation_as_every_ground_does() -> None:
+def test_a_profile_grounds_column_keeps_its_grounds_elevation_as_every_ground_does() -> None:
     raised = SOFT.replace(position=SOFT.position.replace(z_m=3.0))
-    line = _line(LateralChange.FAULT, raised, STIFF.replace(position=raised.position), 10.0, 10.0)
+    profile = _profile(
+        LateralChange.FAULT, raised, STIFF.replace(position=raised.position), 10.0, 10.0
+    )
     grid = _grid().replace(ground_elevations_m=np.full(2, 3.0))
 
-    columns = [ground.column(12.0) for ground in (raised, line, grid)]
+    columns = [ground.column(12.0) for ground in (raised, profile, grid)]
 
     assert [column.position.z_m for column in columns] == [3.0, 3.0, 3.0]
 
 
 def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_density() -> None:
-    line = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
+    profile = _profile(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
     position = 7.0
 
     def factor(amplitude: float, wavelength_m: float, phase: float) -> float:
@@ -108,7 +110,7 @@ def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_densi
 
     thickness_factors = (factor(0.1, 20.0, 0.0), factor(0.2, 25.0, 1.0), 1.0)
     velocity_factors = (factor(0.2, 40.0, 0.5), factor(0.1, 15.0, 2.0), factor(0.05, 35.0, 0.0))
-    varied = line.column(position)
+    varied = profile.column(position)
 
     np.testing.assert_allclose(varied.thicknesses_m, SOFT.thicknesses_m * thickness_factors)
     np.testing.assert_allclose(
@@ -122,7 +124,7 @@ def test_a_variation_scales_thickness_and_velocities_and_keeps_each_layers_densi
     assert varied.densities_kg_per_m3 is not None and SOFT.densities_kg_per_m3 is not None
     np.testing.assert_array_equal(varied.densities_kg_per_m3, SOFT.densities_kg_per_m3)
     assert (
-        line.replace(
+        profile.replace(
             left=SOFT.replace(densities_kg_per_m3=None),
             right=SOFT.replace(densities_kg_per_m3=None),
         )
@@ -148,17 +150,17 @@ def test_a_variations_factors_at_many_positions_are_those_at_each() -> None:
 
 
 def test_beyond_its_span_a_variation_is_its_ends() -> None:
-    line = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
+    profile = _profile(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, VARIATION)
 
-    assert layers_of(line.column(-5.0)) == layers_of(line.column(0.0))
-    assert layers_of(line.column(40.0)) == layers_of(line.column(30.0))
+    assert layers_of(profile.column(-5.0)) == layers_of(profile.column(0.0))
+    assert layers_of(profile.column(40.0)) == layers_of(profile.column(30.0))
 
 
 def test_a_variation_needs_the_grounds_layers_and_a_change_its_order() -> None:
     with pytest.raises(ValueError, match="layers"):
-        _line(LateralChange.FAULT, SOFT, FOUR, 10.0, 10.0, VARIATION)
+        _profile(LateralChange.FAULT, SOFT, FOUR, 10.0, 10.0, VARIATION)
     with pytest.raises(ValueError, match="change_start_m <= change_end_m"):
-        _line(LateralChange.CHANNEL, SOFT, SOFT, 20.0, 10.0)
+        _profile(LateralChange.CHANNEL, SOFT, SOFT, 20.0, 10.0)
 
 
 def _grid(elastic: bool = True) -> VelocityGrid:
@@ -259,9 +261,9 @@ def test_a_sections_column_is_its_nearest_models_the_first_of_a_tie() -> None:
 
 
 def test_each_kind_of_ground_says_the_span_beyond_which_it_does_not_change() -> None:
-    fault = _line(LateralChange.FAULT, SOFT, STIFF, 10.0, 10.0)
+    fault = _profile(LateralChange.FAULT, SOFT, STIFF, 10.0, 10.0)
     variation = VARIATION.replace(span_m=(-5.0, 40.0))
-    varying = _line(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, variation)
+    varying = _profile(LateralChange.VARYING, SOFT, SOFT, 0.0, 30.0, variation)
     section = VelocitySection(models=(layered(*layers_of(STIFF), position_m=10.0), SOFT))
 
     assert SOFT.span_m is None

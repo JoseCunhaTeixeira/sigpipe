@@ -13,7 +13,7 @@ from sigpipe.objects.records.stream import Stream
 
 OFFSET_ROUNDING_MARGIN_M = 1e-6
 """How near two offsets are one offset, and an offset 0, in metres: a micrometre, their positions'
-rounding (float64's on any coordinates on Earth, float32's on a line's own), a thousandth of a
+rounding (float64's on any coordinates on Earth, float32's on a profile's own), a thousandth of a
 survey's millimetre. Offsets within it of a regular grid's steps move no trace's phase, summed on
 the grid, by more than 1.3e-4 rad (at 1 kHz and 50 m/s)."""
 

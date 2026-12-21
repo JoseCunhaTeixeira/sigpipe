@@ -1,11 +1,11 @@
-"""A ground as a full-wave mesh follows it: its boundaries over a span of a line (`boundaries`), the
-region each point of it lies in (`region_indices`), and the material a region holds at points
+"""A ground as a full-wave mesh follows it: its boundaries over a span of a profile (`boundaries`),
+the region each point of it lies in (`region_indices`), and the material a region holds at points
 (`region_properties`: shear and compressional velocities and density).
 
 Each kind of ground gives its own interfaces; nothing is inferred from sampled columns:
 
 - a column (VelocityModel): its layers' interfaces, flat at their depths under its surface;
-- a line's ground (LineGround): the interfaces of the ground each side of its fault holds (of
+- a profile's ground (ProfileGround): the interfaces of the ground each side of its fault holds (of
   the channel's ground and the rest), each smooth where the variation moves it, and the vertical
   lines of the fault, or of the channel's two sides;
 - a section (VelocitySection): each column's interfaces over the span it is the nearest, the
@@ -16,7 +16,7 @@ Each kind of ground gives its own interfaces; nothing is inferred from sampled c
 - a drawn ground (DrawnGround): the pieces one sees of its drawing's interfaces
   (sigpipe.algorithms.grounds.drawing.regions').
 
-A region is a layer of a column, of a side of a line's ground, or of a section's column; a drawn
+A region is a layer of a column, of a side of a profile's ground, or of a section's column; a drawn
 ground's, its drawing's shapes and layers of one material (or its background); a grid is one. A
 region's material is a function of the point: its layer's velocities times the variation's factor
 there, the grid's cell there, a soil's rock physics at the point's depth, on the side of the point
@@ -30,7 +30,7 @@ from sigpipe.algorithms.grounds.drawing import regions as drawn
 from sigpipe.algorithms.grounds.rasters import cell_properties, deepest_change, filled_cells
 from sigpipe.objects.grounds.boundaries import VERTEX_TOLERANCE_M, Boundaries, Boundary
 from sigpipe.objects.grounds.drawing import DrawnGround, ModeledGround
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import (
     BOUNDARY_TOLERANCE_M,
     PROPERTY_MARGIN_FRACTION,
@@ -40,20 +40,20 @@ from sigpipe.objects.grounds.velocity_model import (
     layers_at,
 )
 
-# A line's variation is sampled this many times for each of its shortest wavelength, at most
+# A profile's variation is sampled this many times for each of its shortest wavelength, at most
 # MAX_SAMPLE_COUNT times across a span.
 SAMPLES_PER_WAVELENGTH = 24
 MAX_SAMPLE_COUNT = 4_000
 
 
 def boundaries(ground: ModeledGround, start_m: float, end_m: float) -> Boundaries:
-    """The boundaries of `ground` over `start_m` to `end_m` (m along the line); ValueError where
+    """The boundaries of `ground` over `start_m` to `end_m` (m along the profile); ValueError where
     a layer holds no density."""
     match ground:
         case VelocityModel():
             return _column_boundaries(ground, start_m, end_m)
-        case LineGround():
-            return _line_boundaries(ground, start_m, end_m)
+        case ProfileGround():
+            return _profile_boundaries(ground, start_m, end_m)
         case VelocitySection():
             return _section_boundaries(ground, start_m, end_m)
         case VelocityGrid():
@@ -63,13 +63,13 @@ def boundaries(ground: ModeledGround, start_m: float, end_m: float) -> Boundarie
 
 
 def region_indices(ground: ModeledGround, points_m: np.ndarray) -> np.ndarray:
-    """The region each of `points_m` (n, 2: x along the line, elevation; m) lies in (n,)."""
+    """The region each of `points_m` (n, 2: x along the profile, elevation; m) lies in (n,)."""
     x_m, z_m = points_m.T
     match ground:
         case VelocityModel():
             layers = layers_at(ground.depths_m, ground.position.z_m - z_m)
             return np.minimum(layers, ground.layer_count - 1)
-        case LineGround():
+        case ProfileGround():
             sides = _sides(ground, x_m)
             layers = np.zeros(x_m.size, dtype=np.int64)
             for side, model in enumerate((ground.left, ground.right)):
@@ -102,14 +102,14 @@ def region_properties(
     ground: ModeledGround, region: int, points_m: np.ndarray, centers_m: np.ndarray
 ) -> np.ndarray:
     """The shear velocities, compressional velocities (m/s) and densities (kg/m³) of `region` at
-    `points_m` (n, 2: x along the line, elevation; m): (3, n), each point read from the side of
+    `points_m` (n, 2: x along the profile, elevation; m): (3, n), each point read from the side of
     its element's center `centers_m` (n, 2): where the ground jumps inside a region (a soil's
     water table or interface), a point on the jump takes the value on its element's side."""
     x_m = points_m[:, 0]
     match ground:
         case VelocityModel():
             return _constants(_densities(ground), region, x_m.size)
-        case LineGround():
+        case ProfileGround():
             side, layer = divmod(region, _stride(ground))
             model = ground.right if side else ground.left
             properties = _constants(_densities(model), layer, x_m.size)
@@ -139,7 +139,7 @@ def _column_boundaries(column: VelocityModel, start_m: float, end_m: float) -> B
     )
 
 
-def _line_boundaries(ground: LineGround, start_m: float, end_m: float) -> Boundaries:
+def _profile_boundaries(ground: ProfileGround, start_m: float, end_m: float) -> Boundaries:
     _densities(ground.left)
     _densities(ground.right)
     changes_m = {
@@ -327,7 +327,7 @@ def _constants(model: VelocityModel, layer: int, count: int) -> np.ndarray:
     )
 
 
-def _sides(ground: LineGround, x_m: np.ndarray) -> np.ndarray:
+def _sides(ground: ProfileGround, x_m: np.ndarray) -> np.ndarray:
     """Which of its two grounds (0 left, 1 right) holds each of `x_m`."""
     match ground.change:
         case LateralChange.FAULT:
@@ -338,8 +338,8 @@ def _sides(ground: LineGround, x_m: np.ndarray) -> np.ndarray:
             return np.zeros(x_m.size, dtype=np.int64)
 
 
-def _stride(ground: LineGround) -> int:
-    """The region numbers each of a line's two grounds takes: the most layers either holds."""
+def _stride(ground: ProfileGround) -> int:
+    """The region numbers each of a profile's two grounds takes: the most layers either holds."""
     return max(ground.left.layer_count, ground.right.layer_count)
 
 

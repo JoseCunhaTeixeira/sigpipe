@@ -1,7 +1,7 @@
 """The seismic ground: an elastic material (Elastic), a column of elastic layers under a position
-(VelocityModel), columns along a line (VelocitySection) and a section on a grid (VelocityGrid);
+(VelocityModel), columns along a profile (VelocitySection) and a section on a grid (VelocityGrid);
 in m, m/s and kg/m³. Each of the three is a ground the forward models read (objects.grounds.ground's
-Ground): its column under any position along a line."""
+Ground): its column under any position along a profile."""
 
 import math
 from typing import Annotated, ClassVar, Literal, Self
@@ -39,7 +39,7 @@ def layers_at(bottoms_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
 
 
 def steps_at(depths_m: np.ndarray | float, step_m: float) -> np.ndarray:
-    """Each of `depths_m`' step (m: a depth, or a length along a line), steps `step_m` (m) apart
+    """Each of `depths_m`' step (m: a depth, or a length along a profile), steps `step_m` (m) apart
     from 0: the whole steps above it, a depth on a step's top in that step (as layers_at's on a
     layer's)."""
     return np.floor((np.asarray(depths_m) + BOUNDARY_TOLERANCE_M) / step_m).astype(np.int64)
@@ -144,7 +144,7 @@ class VelocityModel(Model):
         return np.concatenate(([0.0], self.depths_m[:-1]))
 
     def column(self, position_m: float) -> VelocityModel:
-        """As a ground, one column everywhere: this one, under `position_m` (m along a line), its
+        """As a ground, one column everywhere: this one, under `position_m` (m along a profile), its
         elevation and spread kept."""
         return self.replace(position=self.position.replace(x_m=position_m))
 
@@ -236,7 +236,7 @@ class VelocityGrid(Model):
         return cells_outside(self.elevations_m, self.ground_elevations_m, self.floor_elevations_m)
 
     def column(self, position_m: float) -> VelocityModel:
-        """As a ground: under `position_m` (m along the line), a column standing on the grid's
+        """As a ground: under `position_m` (m along the profile), a column standing on the grid's
         ground there (straight between its columns', its ends' beyond them), the nearest grid
         column's cells under it down to its floor, each sample the value of the cell below it (as a
         column is sampled), the first reaching up to the ground, its neighbours of equal values one
@@ -300,7 +300,7 @@ class VelocityGrid(Model):
 
 
 class VelocitySection(Model):
-    """Columns along a line (VelocityModel), one at least, sorted by their position's x, each x
+    """Columns along a profile (VelocityModel), one at least, sorted by their position's x, each x
     once."""
 
     kind: Literal["section"] = "section"
@@ -323,8 +323,8 @@ class VelocitySection(Model):
         return np.array([model.position.z_m for model in self.models])
 
     def column(self, position_m: float) -> VelocityModel:
-        """As a ground: under `position_m` (m along the line), the nearest model's layers (the first
-        of a tie), placed there (its elevation and spread kept)."""
+        """As a ground: under `position_m` (m along the profile), the nearest model's layers (the
+        first of a tie), placed there (its elevation and spread kept)."""
         nearest = self.models[int(np.argmin(np.abs(self.positions_m - position_m)))]
         return nearest.column(position_m)
 

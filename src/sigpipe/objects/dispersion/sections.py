@@ -1,4 +1,4 @@
-"""Dispersion along a line: the curves of one mode picked along it (DispersionSection),
+"""Dispersion along a profile: the curves of one mode picked along it (DispersionSection),
 their pseudo-section on grids (PseudoSection), and the picked curves against those a
 model gives back (ComparisonGrids)."""
 
@@ -72,7 +72,7 @@ class ComparisonGrids(Model):
 
 
 class DispersionSection(Model):
-    """A mode's curves along a line, of one wave and one velocity type, one a position (each
+    """A mode's curves along a profile, of one wave and one velocity type, one a position (each
     curve's own, known; position_order's), in the positions' order."""
 
     curves: tuple[DispersionCurve, ...] = Field(min_length=1)
@@ -114,7 +114,7 @@ class DispersionSection(Model):
 
 
 class PseudoSection(Model):
-    """Mode `mode`'s phase velocities of `wave_type` waves along the line, on common grids: by
+    """Mode `mode`'s phase velocities of `wave_type` waves along the profile, on common grids: by
     position and frequency, and by position and wavelength (NaN where a window's curve does not
     reach)."""
 

@@ -1,4 +1,4 @@
-"""The noise and the bad traces of a line's records: white and band-limited noise at a
+"""The noise and the bad traces of a profile's records: white and band-limited noise at a
 signal-to-noise ratio, bursts, and dead, clipped, reversed and ringing traces. The functions
 `add_*`, `dead`, `clipped`, `reversed_polarity` and `ringing` work on plain arrays of traces
 (receivers, samples) and know nothing else of the records' generator: they damage any generator's
@@ -58,7 +58,7 @@ def white_noise(
     min_frequency_hz: float | None = None,
     max_frequency_hz: float | None = None,
 ) -> list[Stream]:
-    """Each of `streams` (a line's records) with white noise `snr_db` (dB) under its level
+    """Each of `streams` (a profile's records) with white noise `snr_db` (dB) under its level
     (add_white_noise), from `min_frequency_hz` to `max_frequency_hz` (Hz; both or neither,
     neither: all of it): record i drawn from generator(seed, *key, i), its level `levels[i]` (an
     RMS amplitude) or, where `levels` is None, its median trace's RMS (signal_level)."""

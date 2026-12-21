@@ -1,4 +1,4 @@
-"""A line's profile: its records, each named by its file in the profile's folder, and its
+"""A profile: its records, each named by its file in the profile's folder, and its
 receivers; how it can be processed. It holds no folder: whoever reads a record's file joins the
 profile's folder and the record's name."""
 

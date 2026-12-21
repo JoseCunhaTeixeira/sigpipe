@@ -1,8 +1,8 @@
 """SPECFEM2D's runs, the full-wave shots' (shots): a run's files (prepare) from a mesh and the
-settings (sigpipe.objects.forward.modeling.Specfem2D), and the runs made by SPECFEM2D's programs where
-programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d install
---docker`), or read from their cache (simulate). SPECFEM2D is sigpipe's one waveform forward model,
-active shots only.
+settings (sigpipe.objects.forward.modeling.Specfem2D), and the runs modeled by SPECFEM2D's programs
+where programs.find_programs finds them (a folder, or the image of `python -m sigpipe.specfem2d
+install --docker`), or read from their cache (simulate). SPECFEM2D is sigpipe's one waveform forward
+model, active shots only.
 
 A run is a shot's ground spun round it, axisymmetric (mesh.side_mesh: SPECFEM2D's axisymmetric P-SV
 mode, the source on the axis), or the section around it (section_mesh: P-SV in plane strain, the
@@ -17,7 +17,7 @@ Uz negated: SPECFEM2D's z points up, and its vertical force at anglesource 0 pus
 its sign fix of May 2018; the displacement along the force, its runs kept as SPECFEM2D wrote them).
 A record's velocity and acceleration are its derivatives, shots': SPECFEM2D writes its own a sample
 every few time steps, unfiltered, and the steps' content past the record's Nyquist frequency folds
-back into it. It is viscoelastic where the line has a quality factor (the settings'
+back into it. It is viscoelastic where the profile has a quality factor (the settings'
 standard_linear_solid_count standard linear solids; Qμ the quality factor, Qκ it or the settings'
 bulk_quality_factor; the velocities those at Q_REFERENCE_FREQUENCY_HZ, the source's f0, about
 which the solids' band is centred; a Q of NO_ATTENUATION_QUALITY_FACTOR or more SPECFEM2D's none),
@@ -100,8 +100,8 @@ from sigpipe.objects.forward.modeling import (
     MPI_ENVIRONMENT,
     MPIRUN,
     TIME_DERIVATIVE_ORDERS,
-    MakingRound,
-    MakingTime,
+    ModelingRound,
+    ModelingTime,
     ParFileEntry,
     Programs,
     Specfem2D,
@@ -160,8 +160,8 @@ _STEP_LINE = "Time step number"
 _STEP_CLOCK = re.compile(
     rf"{_STEP_LINE}\s+(\d+).*?Elapsed time in seconds\s*=\s*([0-9.EeDd+-]+)", re.DOTALL
 )
-# The steps a trial of a making runs (the run's, where fewer), how often its solver reports one,
-# and the most layouts a making's trials try (its rounds a core each, then its last).
+# The steps a trial of a modeling runs (the run's, where fewer), how often its solver reports one,
+# and the most layouts a modeling's trials try (its rounds a core each, then its last).
 TRIAL_STEP_COUNT = 320
 TRIAL_INFO_STEP_COUNT = 64
 MAX_TRIAL_COUNT = 2
@@ -380,11 +380,11 @@ def check_par_file_entries(entries: Sequence[ParFileEntry]) -> None:
 
 
 def check_quality_factor(quality_factor: float | None, settings: Specfem2D) -> None:
-    """Refuse (ValueError) a bulk_quality_factor of the `settings` where the line has no
+    """Refuse (ValueError) a bulk_quality_factor of the `settings` where the profile has no
     `quality_factor` (None: elastic): the bulk one is the attenuation's."""
     if quality_factor is None and settings.bulk_quality_factor is not None:
         raise ValueError(
-            "An elastic line (no quality_factor) takes no bulk_quality_factor. Remove it."
+            "An elastic profile (no quality_factor) takes no bulk_quality_factor. Remove it."
         )
 
 
@@ -743,11 +743,11 @@ def time_runs(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
-) -> MakingTime:
-    """How long simulate takes to make `runs` on the `workers` cores, those it reads from the
+) -> ModelingTime:
+    """How long simulate takes to model `runs` on the `workers` cores, those it reads from the
     cache left out: its rounds (shared_cores'; at most MAX_TRIAL_COUNT layouts) each tried once,
-    as many copies at once as the round makes runs, each on its processes, of the first run to make
-    cut to a few hundred steps (_trial), its start timed from its launch and its steps by
+    as many copies at once as the round models runs, each on its processes, of the first run to
+    model cut to a few hundred steps (_trial), its start timed from its launch and its steps by
     SPECFEM2D's own clock (_step_clock); `on_progress(done, total)` told first and as each layout
     is tried. `stop`, once set, ends the trials (their folders removed): Stopped. RuntimeError
     where SPECFEM2D fails, or tells no step; ValueError for fewer than one core."""
@@ -764,11 +764,11 @@ def time_runs(
     layouts = _layouts(len(missing_runs), workers, _split(missing_runs, programs))
     if on_progress is not None:
         on_progress(0, len(layouts))
-    rounds: list[MakingRound] = []
+    rounds: list[ModelingRound] = []
     for processes, round_count in layouts:
         start_s, step_s = _tried(_trial(missing_runs[0]), programs, processes, stop)
         rounds.append(
-            MakingRound(
+            ModelingRound(
                 processes=processes,
                 round_count=round_count,
                 start_s=start_s,
@@ -778,27 +778,30 @@ def time_runs(
         )
         if on_progress is not None:
             on_progress(len(rounds), len(layouts))
-    return making_time(workers, len(missing_runs), len(unique_runs) - len(missing_runs), rounds)
+    return modeling_time(workers, len(missing_runs), len(unique_runs) - len(missing_runs), rounds)
 
 
-def making_time(
+def modeling_time(
     cores: int,
     run_count: int,
     kept_count: int,
-    rounds: Sequence[MakingRound],
+    rounds: Sequence[ModelingRound],
     preparing_s: float = 0.0,
-) -> MakingTime:
-    """The making of `run_count` runs (`kept_count` more read from the cache) on `cores`, its
+) -> ModelingTime:
+    """The modeling of `run_count` runs (`kept_count` more read from the cache) on `cores`, its
     `rounds` as tried after `preparing_s` preparing them: the preparing, then each round's runs,
     their start and their steps, round after round."""
-    return MakingTime(
+    return ModelingTime(
         cores=cores,
         run_count=run_count,
         kept_count=kept_count,
         preparing_s=preparing_s,
         rounds=tuple(rounds),
         duration_s=preparing_s
-        + sum(made.round_count * (made.start_s + made.step_count * made.step_s) for made in rounds),
+        + sum(
+            tried.round_count * (tried.start_s + tried.step_count * tried.step_s)
+            for tried in rounds
+        ),
     )
 
 
@@ -809,8 +812,8 @@ def check_cores(workers: int) -> None:
 
 
 def shared_cores(run_count: int, cores: int, split: bool) -> tuple[int, tuple[int, ...]]:
-    """How `run_count` runs share `cores`: the runs made a core each, `cores` at once, in rounds,
-    then the processes of each run of the last round, made together once those are, where `split`
+    """How `run_count` runs share `cores`: the runs modeled a core each, `cores` at once, in rounds,
+    then the processes of each run of the last round, modeled together once those are, where `split`
     (a build with Open MPI, on the CPU): the runs past the last full round split over the cores,
     as evenly as whole cores allow (13 runs on 11 cores: 11 a core each, then 6 and 5; 6 on 11:
     five of 2, one of 1); none where the rounds are full, or without `split`."""
@@ -825,7 +828,7 @@ def shared_cores(run_count: int, cores: int, split: bool) -> tuple[int, tuple[in
 
 def _missing(unique_runs: dict[str, Run], kept_paths: dict[str, Path]) -> list[Run]:
     """The runs of `unique_runs` (by their key) not kept at `kept_paths`, or kept without their
-    frames: to make."""
+    frames: to model."""
     return [
         run
         for key, run in unique_runs.items()
@@ -841,8 +844,8 @@ def _split(runs: Sequence[Run], programs: Programs) -> bool:
 
 
 def _layouts(run_count: int, cores: int, split: bool) -> list[tuple[tuple[int, ...], int]]:
-    """The layouts simulate makes `run_count` runs in on `cores` (shared_cores): each's runs'
-    processes, made together, and how many rounds it makes so; its full rounds of a core each,
+    """The layouts simulate models `run_count` runs in on `cores` (shared_cores): each's runs'
+    processes, modeled together, and how many rounds it models so; its full rounds of a core each,
     then the part of one left, or the last round split over the cores."""
     pooled_count, last_processes = shared_cores(run_count, cores, split)
     full_count, part_count = divmod(pooled_count, cores)
@@ -859,8 +862,8 @@ def _layouts(run_count: int, cores: int, split: bool) -> list[tuple[tuple[int, .
 def _tried(
     trial: Run, programs: Programs, processes: tuple[int, ...], stop: threading.Event | None
 ) -> tuple[float, float]:
-    """A run's start and a time step (s) as `trial` takes them made `len(processes)` at once, each
-    on its processes (_in_scratch): the slowest copy's."""
+    """A run's start and a time step (s) as `trial` takes them modeled `len(processes)` at once,
+    each on its processes (_in_scratch): the slowest copy's."""
 
     def timed(copy_processes: int) -> tuple[float, float]:
         started_s = time.perf_counter()
@@ -879,7 +882,7 @@ def _tried(
 
 
 def _trial(run: Run) -> Run:
-    """A trial of `run`'s making: its first TRIAL_STEP_COUNT steps (a whole number of its
+    """A trial of `run`'s modeling: its first TRIAL_STEP_COUNT steps (a whole number of its
     samples; all of them where fewer), reported every TRIAL_INFO_STEP_COUNT, without dumps."""
     par_file = run.files["DATA/Par_file"].decode()
     steps_in_sample = _entry(par_file, "NTSTEP_BETWEEN_OUTPUT_SAMPLE")
@@ -967,9 +970,9 @@ def _keep(
 def _dumps(folder: Path, run: Run, mpi: bool) -> tuple[np.ndarray, np.ndarray]:
     """`run`'s dumps in `folder` as SPECFEM2D wrote them: its points (n, 2; m) and their motion at
     each of its frame_steps (frames, n, 2), float32; where a build with Open MPI (`mpi`) ran it on
-    one process (its NPROC in the folder, as launched: a split run made on one process too), whose
-    points SPECFEM2D 8.1.0 writes padded with zeros to its elements' points, the points its solver
-    tells alone (_GRID_POINT_COUNT). RuntimeError where it tells none."""
+    one process (its NPROC in the folder, as launched: a split run modeled on one process too),
+    whose points SPECFEM2D 8.1.0 writes padded with zeros to its elements' points, the points its
+    solver tells alone (_GRID_POINT_COUNT). RuntimeError where it tells none."""
     points_m = np.fromfile(folder / _DUMP_POINTS_FILE, dtype="<f4").reshape(-1, 2)
     frames = np.stack(
         [
@@ -1071,7 +1074,7 @@ def _executed(run: Run, programs: Programs, stop: threading.Event | None, proces
                 )
                 warnings.warn(
                     f"SPECFEM2D stopped at its start twice on {processes} processes: this run is "
-                    f"made on one process.{unfixed} The last lines of its log:\n{said}",
+                    f"modeled on one process.{unfixed} The last lines of its log:\n{said}",
                     stacklevel=2,
                 )
             continue

@@ -56,7 +56,7 @@ ACRONYMS = {"iir": "IIR", "fk": "FK", "stft": "STFT", "ftan": "FTAN", "mcmc": "M
 # long, the workers, progress and stop its caller set (sigpipe.running.tasks.running).
 GIVEN = {"position", "workers", "on_progress", "stop"}
 # What a function hands over beside what it returns, which a step, returning its items alone,
-# never asks: a full-wave line's waves (their frame count, and where they go).
+# never asks: a full-wave profile's waves (their frame count, and where they go).
 HANDED = {"frame_count", "on_waves"}
 # The fields a step leaves to None for the data to give, where its function has a default or none.
 FROM_THE_DATA = {
@@ -368,7 +368,7 @@ def test_a_window_of_uneven_receivers_is_stacked_a_geometry_at_a_time(
         stack_linear([near_0, far_0])
 
 
-def test_a_shot_inside_the_line_gives_no_correlation(stream: Stream) -> None:
+def test_a_shot_inside_the_profile_gives_no_correlation(stream: Stream) -> None:
     assert CorrelateActiveShot().run([_shot(stream, 2.5)]) == []
 
 

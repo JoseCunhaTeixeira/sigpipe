@@ -1,5 +1,5 @@
-"""What a full-wave mesh follows of a ground over a span of a line: the ground's surface and the
-interfaces inside it (Boundary, Boundaries), in m along the line and elevation, as
+"""What a full-wave mesh follows of a ground over a span of a profile: the ground's surface and the
+interfaces inside it (Boundary, Boundaries), in m along the profile and elevation, as
 sigpipe.algorithms.grounds.regions gives them; and what one sees of a drawing's interfaces
 (VisiblePieces, sigpipe.algorithms.grounds.drawing.pieces')."""
 
@@ -14,7 +14,7 @@ VERTEX_TOLERANCE_M = 1e-6
 
 
 class Boundary(Model):
-    """A line through `points_m` (n, 2: x along the line, elevation; m), straight between its
+    """A line through `points_m` (n, 2: x along the profile, elevation; m), straight between its
     points or `smooth` (a spline through them), open or `closed` (its last point joined to its
     first)."""
 

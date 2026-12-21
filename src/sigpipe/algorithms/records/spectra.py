@@ -1,5 +1,5 @@
 """A stream's spectra: each trace's amplitude spectrum, from 0 to Nyquist, scaled to its own
-largest, at its receiver along the line."""
+largest, at its receiver along the profile."""
 
 from collections.abc import Sequence
 
@@ -44,13 +44,13 @@ def trace_spectra(
 def stream_spectra(
     stream: Stream, min_frequency_hz: float | None = None, max_frequency_hz: float | None = None
 ) -> TraceSpectra:
-    """`stream`'s spectra (trace_spectra) at its receivers along the line, their x (their offsets
-    when the line runs along y), the band `min_frequency_hz` to `max_frequency_hz` (Hz) drawn over
-    them."""
+    """`stream`'s spectra (trace_spectra) at its receivers along the profile, their x (their offsets
+    when the profile runs along y), the band `min_frequency_hz` to `max_frequency_hz` (Hz) drawn
+    over them."""
     acquisition = known_acquisition(stream.acquisition)
     positions_m = np.array([receiver.x_m for receiver in acquisition.receivers])
-    # Receivers whose x lie within offset_margin_m of one another (a line along y, surveyed to the
-    # millimetre) are told apart by their offsets.
+    # Receivers whose x lie within offset_margin_m of one another (a profile along y, surveyed to
+    # the millimetre) are told apart by their offsets.
     if positions_m.size > 1 and np.ptp(positions_m) <= offset_margin_m(acquisition):
         positions_m = acquisition.offsets_m
     frequencies_hz, amplitudes = trace_spectra(stream.amplitudes, stream.sampling_frequency_hz)

@@ -1,5 +1,5 @@
 """A soil column's rock physics (Solazzi et al., 2021): its constants (RockPhysics, in SI units)
-and its profile with depth (RockPhysicsProfile), as
+and its values with depth (RockPhysicsColumn), as
 sigpipe.algorithms.grounds.rock_physics computes it."""
 
 from typing import ClassVar, Literal, Self
@@ -8,8 +8,8 @@ from pydantic import model_validator
 
 from sigpipe.objects.model import Float64Array, Model, Positive
 
-# The depth step (m) a soil column's rock physics is sampled at, 1 cm: its profiles, its elastic
-# columns and the sections of a line's soils.
+# The depth step (m) a soil column's rock physics is sampled at, 1 cm: its RockPhysicsColumns, its
+# elastic columns and the sections of a profile's soils.
 SOIL_DEPTH_STEP_M = 0.01
 # The effective pressure on a soil's frame (RockPhysics.effective_pressure).
 type EffectivePressure = Literal["constant", "overburden", "suction"]
@@ -39,7 +39,7 @@ class RockPhysics(Model):
     effective_pressure: EffectivePressure = "suction"
 
 
-# A profile's values by the sample, and by the layer.
+# A RockPhysicsColumn's values by the sample, and by the layer.
 SAMPLED = (
     "depths_m",
     "pressure_heads_m",
@@ -61,7 +61,7 @@ LAYERED = (
 )
 
 
-class RockPhysicsProfile(Model):
+class RockPhysicsColumn(Model):
     """A soil column's rock physics, sampled from its first sample's depth down (`depths_m`, m
     under its ground, every sample as deep again): each sample's pressure head (m, its height
     over the water table, 0 or less under it), saturation and effective saturation, its pore

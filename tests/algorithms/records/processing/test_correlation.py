@@ -1,5 +1,5 @@
 """The cross-correlation: every trace against the virtual source's, as scipy's correlate gives
-them, at the causal and the acausal lags, the parts asked in one shape; a shot off the line's end
+them, at the causal and the acausal lags, the parts asked in one shape; a shot off the profile's end
 correlated on its receiver nearest it, each trace at its true distance from it."""
 
 import numpy as np

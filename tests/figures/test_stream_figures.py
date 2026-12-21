@@ -78,13 +78,13 @@ def test_a_gather_tells_its_receivers_and_its_shot_apart_within_a_margin(stream:
         )
         return axes
 
-    # Across the line, at one x up to rounding (a position summed from spacings): each trace at
+    # A profile across x, at one x up to rounding (a position summed from spacings): each trace at
     # its offset.
     across = drawn([0.3, 0.1 + 0.2, 0.3, 0.1 + 0.2], [1.0, 2.0, 3.0, 4.0], 0.3)
     (lobes,) = [one for one in across.collections if isinstance(one, PolyCollection)]
     places_m = [float(np.asarray(path.vertices)[0, 0]) for path in lobes.get_paths()]
     np.testing.assert_allclose(places_m, [1.0, 2.0, 3.0, 4.0])
     # A receiver 50 µm off the shot is not at it: the shot drawn.
-    line = drawn([10.00005, 11.0, 12.0, 13.0], [0.0] * 4, 10.0)
-    assert any(one.get_marker() == "*" for one in line.lines)
+    near_shot = drawn([10.00005, 11.0, 12.0, 13.0], [0.0] * 4, 10.0)
+    assert any(one.get_marker() == "*" for one in near_shot.lines)
     plt.close("all")

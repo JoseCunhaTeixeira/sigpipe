@@ -1,4 +1,4 @@
-"""A line's shots (algorithms.acquisition.shots): where they stand along the receivers, each end
+"""A profile's shots (algorithms.acquisition.shots): where they stand along the receivers, each end
 shot whole spacings out, and when each fires."""
 
 import math
@@ -26,7 +26,7 @@ def positions(
     seed: int = 1,
     end_spacing_count: int | None = None,
 ) -> tuple[float, ...]:
-    """The shots' positions (m) for the receivers, as the line places them, its end shots
+    """The shots' positions (m) for the receivers, as the profile places them, its end shots
     `end_spacing_count` spacings out or drawn from `seed`."""
     return shot_positions_m(
         receivers_m,
@@ -57,7 +57,7 @@ def test_the_end_shots_stand_a_whole_number_of_spacings_one_to_ten_past_the_ends
     assert any(before != after for before, after in seen)  # per end
 
 
-def test_shots_every_adds_shots_at_the_receivers_inside_the_line() -> None:
+def test_shots_every_adds_shots_at_the_receivers_inside_the_profile() -> None:
     xs = positions(RECEIVERS_M, 4, False)
     assert list(xs[1:-1]) == [4.0, 8.0]  # at receivers 4 and 8 (1 m apart); the 12th is not there
     assert xs == tuple(sorted(xs)) and xs[0] < 0 and xs[-1] > RECEIVERS_M[-1]  # in order of x
@@ -135,7 +135,7 @@ def test_trigger_errors_are_drawn_between_their_bounds() -> None:
 def test_end_shots_stand_the_given_spacings_out(
     between: bool, ends_m: dict[int, tuple[float, float]]
 ) -> None:
-    # Next to the line: that many spacings past each end, half a spacing less between receivers;
+    # Next to the profile: that many spacings past each end, half a spacing less between receivers;
     # nothing drawn, whatever the seed.
     for count, (first_m, last_m) in ends_m.items():
         for seed in range(3):

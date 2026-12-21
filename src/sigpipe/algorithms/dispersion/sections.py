@@ -1,4 +1,4 @@
-"""A line's picked curves against the curves a model gives back, on grids: by frequency and by
+"""A profile's picked curves against the curves a model gives back, on grids: by frequency and by
 wavelength (`grids_of`), each built with no plotting (`pseudo_section_comparison_grids`), for the
 figures a run saves."""
 

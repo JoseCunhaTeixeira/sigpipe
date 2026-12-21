@@ -1,5 +1,5 @@
 """What one sees of a drawing's interfaces (sigpipe.objects.grounds.drawing's Drawing) over a
-stretch of its span (its window), as pieces (VisiblePieces: Boundary, in m along the line and
+stretch of its span (its window), as pieces (VisiblePieces: Boundary, in m along the profile and
 elevation), which a mesh follows and a page draws.
 
 - Every interface is seen in the window alone (past its start, before its end). An interface where
@@ -87,8 +87,8 @@ type _Run = tuple[list[_Entry], bool]
 
 
 def visible_pieces(drawing: Drawing, start_m: float, end_m: float) -> VisiblePieces:
-    """What one sees of the interfaces of `drawing` from `start_m` to `end_m` (m along the line, its
-    window, within its span) (the module says how)."""
+    """What one sees of the interfaces of `drawing` from `start_m` to `end_m` (m along the profile,
+    its window, within its span) (the module says how)."""
     window_m = (max(start_m, drawing.span_m[0]), min(end_m, drawing.span_m[1]))
     read = [
         _read(drawing.surface, drawing),
@@ -192,7 +192,7 @@ def _hiding(
 ) -> np.ndarray:
     """What hides each sample of interface `index` of `read` (the surface, the interfaces, the
     shapes): (interfaces + 3, samples) booleans, a row per interface, then the model's bottom, the
-    start and the end of `window_m` (m along the line), on which an interface ends."""
+    start and the end of `window_m` (m along the profile), on which an interface ends."""
     points_m, _, _, _ = read[index]
     x_m, depths_m = points_m.T
     bottom = _bottom_row(read)
@@ -456,7 +456,7 @@ def _pieces(runs: list[_Run], smooth: bool) -> tuple[Boundary, ...]:
 
 
 def _piece(entries: list[_Entry], smooth: bool, *, closed: bool) -> Boundary:
-    """A piece through `entries`, in m along the line and elevation: straight, its corners, pins
+    """A piece through `entries`, in m along the profile and elevation: straight, its corners, pins
     and ends; smooth, MAX_SPLINE_POINT_COUNT points at most (thinned), its pins and ends among
     them."""
     points_m = np.array([point_m for _, point_m, _ in entries]).reshape(-1, 2)
@@ -475,7 +475,7 @@ def _bottom(
 ) -> tuple[Boundary, ...]:
     """The stretches of the model's bottom a shape holds (just over it), of another material than
     the ground under it (_of_one_material: the half-space, or the background), between the points
-    where pieces end on it (`positions_m`, m along the line) and the sides of `window_m`: (x,
+    where pieces end on it (`positions_m`, m along the profile) and the sides of `window_m`: (x,
     elevation; m)."""
     cuts_m: list[float] = []
     for position_m in sorted([*window_m, *positions_m]):
@@ -494,7 +494,7 @@ def _bottom(
 
 def _elevations_on(ends_m: np.ndarray, side_m: float) -> tuple[float, ...]:
     """The elevations (m) of `ends_m` (n, 2: x, elevation) on the side at `side_m` (m along the
-    line), from the top, each once."""
+    profile), from the top, each once."""
     found: list[float] = []
     on_side = np.abs(ends_m[:, 0] - side_m) <= VERTEX_TOLERANCE_M
     for elevation_m in sorted(ends_m[on_side, 1].tolist(), reverse=True):

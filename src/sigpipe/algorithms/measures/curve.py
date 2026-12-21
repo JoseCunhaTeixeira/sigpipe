@@ -283,7 +283,7 @@ def measure_curve(
             over=f"the {known.size} of its points with one: over the velocity",
         ),
     ]
-    # Reported, never judged: a window stacking the shots next to it (the line's choice) has its
+    # Reported, never judged: a window stacking the shots next to it (the profile's choice) has its
     # nearest within half its longest wavelength, whatever its own data.
     if nearest_offset_m is not None and point_count:
         measures.append(

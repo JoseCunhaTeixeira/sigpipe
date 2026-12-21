@@ -331,14 +331,14 @@ SANDY = SECTION.replace(
 )
 
 
-def _profile(
+def _rock_physics(
     thickness_m: float,
     water_table_depth_m: float,
     soil: SoilProperties = SOILS[SoilType.SAND],
     coordination_number: float = 9,
     non_slipping_fraction: float = 0.3,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The rock physics' profile of a column of `soil` (sand by default) `thickness_m` deep under
+    """The rock physics of a column of `soil` (sand by default) `thickness_m` deep under
     its surface: its depths (m) and its Vs, Vp and density there."""
     column = PetroModel(
         position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
@@ -358,17 +358,17 @@ def _profile(
     )
 
 
-def _at(depths_m: np.ndarray, profile: np.ndarray, under_m: np.ndarray) -> np.ndarray:
-    """`profile` (3, depths) at the depths `under_m` (m)."""
-    return np.stack([np.interp(under_m, depths_m, values) for values in profile])
+def _at(depths_m: np.ndarray, physics: np.ndarray, under_m: np.ndarray) -> np.ndarray:
+    """`physics` (3, depths) at the depths `under_m` (m)."""
+    return np.stack([np.interp(under_m, depths_m, values) for values in physics])
 
 
-def test_a_soil_takes_its_rock_physics_profile_under_the_water_table() -> None:
+def test_a_soil_takes_its_rock_physics_under_the_water_table() -> None:
     _, elevations_m = axes(SANDY)
     centers_m = -elevations_m + SANDY.cell_m[1] / 2  # each cell's middle
     cells = painted(SANDY, None)
 
-    expected = _at(*_profile(5.0, 2.0), centers_m)
+    expected = _at(*_rock_physics(5.0, 2.0), centers_m)
     np.testing.assert_allclose(cells, np.broadcast_to(expected[:, None, :], cells.shape))
     wet = centers_m > 2.0
     assert (cells[1][:, wet] > 1_400.0).all() and (cells[1][:, ~wet] < 700.0).all()
@@ -393,7 +393,7 @@ def test_a_soil_is_painted_as_the_rock_physics_gives_its_properties(
     _, elevations_m = axes(drawing)
     cells = painted(drawing, None)
     expected = _at(
-        *_profile(5.0, 2.0, soil, coordination_number, non_slipping_fraction),
+        *_rock_physics(5.0, 2.0, soil, coordination_number, non_slipping_fraction),
         -elevations_m + drawing.cell_m[1] / 2,
     )
     np.testing.assert_allclose(cells, np.broadcast_to(expected[:, None, :], cells.shape))
@@ -422,7 +422,7 @@ def test_each_soil_column_stands_under_its_own_surface_and_water_table() -> None
         table_m = float(np.interp(positions_m[i], [0.0, 10.0], [1.5, 2.5]))
         ground = -elevations_m >= top_m
         under_m = -elevations_m[ground] + drawing.cell_m[1] / 2 - top_m
-        expected = _at(*_profile(5.0 - top_m, table_m - top_m), under_m)
+        expected = _at(*_rock_physics(5.0 - top_m, table_m - top_m), under_m)
         np.testing.assert_allclose(cells[:, i, ground], expected)
 
 
@@ -441,7 +441,7 @@ def test_a_water_table_under_the_soils_leaves_them_dry_down_to_their_bottom() ->
     centers_m = -elevations_m + drawing.cell_m[1] / 2
     cells = painted(drawing, None)
     sand = centers_m < 3.0
-    expected = _at(*_profile(5.0, 4.0), centers_m[sand])
+    expected = _at(*_rock_physics(5.0, 4.0), centers_m[sand])
     np.testing.assert_allclose(
         cells[:, :, sand], np.broadcast_to(expected[:, None, :], cells[:, :, sand].shape)
     )
@@ -685,7 +685,7 @@ def test_a_soil_column_is_cut_every_sample_step() -> None:
     assert column.layer_count == 81
     np.testing.assert_allclose(column.thicknesses_m[:80], 0.025)
     middles_m = 0.025 * np.arange(80) + 0.0125
-    expected = _at(*_profile(2.0, 1.0), middles_m)
+    expected = _at(*_rock_physics(2.0, 1.0), middles_m)
     np.testing.assert_allclose(column.shear_velocities_m_per_s[:80], expected[0])
     np.testing.assert_allclose(column.compressional_velocities_m_per_s[:80], expected[1])
     assert column.densities_kg_per_m3 is not None
@@ -693,11 +693,11 @@ def test_a_soil_column_is_cut_every_sample_step() -> None:
     assert column.shear_velocities_m_per_s[-1] == 450.0
 
 
-def test_a_soil_half_space_is_its_profile_at_the_models_bottom() -> None:
+def test_a_soil_half_space_is_its_rock_physics_at_the_models_bottom() -> None:
     column = drawn_column(SANDY, 5.0, None)
     assert column.layer_count == 201 and column.thicknesses_m[-1] == 0.0
     np.testing.assert_allclose(
-        column.shear_velocities_m_per_s[-1], _at(*_profile(5.0, 2.0), np.array([5.0]))[0]
+        column.shear_velocities_m_per_s[-1], _at(*_rock_physics(5.0, 2.0), np.array([5.0]))[0]
     )
 
 

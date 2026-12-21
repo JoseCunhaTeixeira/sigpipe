@@ -59,7 +59,7 @@ def measure_signal(
 ) -> SignalReport:
     """`stream`'s measures against `limits`. Its traces `excluded` already (receiver indices)
     are left out of every measure; the decay with offset, the SNR, the usable band and the
-    lateral coherence are measured on the traces within `reach_m` of the source (the line's
+    lateral coherence are measured on the traces within `reach_m` of the source (the profile's
     reach, beyond which the traces carry no wave; a virtual source's own trace aside), and the
     record is long enough when it leaves them room for a noise window. Times from the source at
     `shot_time_s`; `applied_shift_s`, the shift the muting applied (None: off). The SNR and the
@@ -149,7 +149,7 @@ def measure_signal(
     if source == "shot":
         # Reported, not left out: a trace off the decay in this record alone (the one nearest
         # the shot, where the fitted decay overshoots; a burst of noise) is no bad geophone,
-        # which only every record of the line together tells. The record's own measures leave
+        # which only every record of the profile together tells. The record's own measures leave
         # them out.
         rms = np.sqrt(np.mean(finite**2, axis=1))
         outliers, fitted = _off_decay(
@@ -391,13 +391,13 @@ def measure_signal(
     )
 
 
-def line_reach(
+def profile_reach(
     measured: Sequence[tuple[np.ndarray, np.ndarray]], limits: SignalLimits, span_m: float
 ) -> float | None:
-    """How far from the shots the line's traces still carry the wave: each trace's SNR over
+    """How far from the shots the profile's traces still carry the wave: each trace's SNR over
     every record (`measured`: each record's traces' distances from its shot and their SNRs,
     before its muting, as the measures' trace_snrs gives them), binned every fifteenth of the
-    line (`span_m`, m), where their median falls under `reach_snr_db` (snr_reach); None when it
+    profile (`span_m`, m), where their median falls under `reach_snr_db` (snr_reach); None when it
     never does."""
     return snr_reach(measured, limits.reach_snr_db, span_m / 15) if span_m > 0 else None
 
@@ -630,7 +630,7 @@ def _off_decay(
 ) -> tuple[np.ndarray, np.ndarray]:
     """The traces off the decay with offset, and those judged. The decay is fitted on every
     trace `alive` within the reach, those already left out among them: excluding a trace must
-    not move the fit, or each round excludes more. Within the reach only: over the whole line
+    not move the fit, or each round excludes more. Within the reach only: over the whole profile
     the noise floor flattens the fit, and the traces nearest the shots, the strongest, read too
     loud."""
     fit_on = alive & within
@@ -645,7 +645,7 @@ def _off_decay(
 
 
 def _within(offsets_m: np.ndarray, reach_m: float | None) -> np.ndarray:
-    """The traces within the line's reach: beyond it they carry no wave, and no window stacks
+    """The traces within the profile's reach: beyond it they carry no wave, and no window stacks
     them."""
     if reach_m is not None and (offsets_m <= reach_m).any():
         return offsets_m <= reach_m

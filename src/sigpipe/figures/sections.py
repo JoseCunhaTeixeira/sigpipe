@@ -1,4 +1,4 @@
-"""A line's sections, for the figures a run saves: panels over
+"""A profile's sections, for the figures a run saves: panels over
 position and elevation (or a pseudo-section's frequency or wavelength), stacked, each with its
 color bar; the depth the data inform, veiled below its dashed line; the water table."""
 

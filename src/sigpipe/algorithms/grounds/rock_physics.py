@@ -15,7 +15,7 @@ from collections.abc import Sequence
 import numpy as np
 
 from sigpipe.objects.grounds.petro_model import PetroModel, SoilProperties
-from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysics, RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import SOIL_DEPTH_STEP_M, RockPhysics, RockPhysicsColumn
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 
 # The effective pressure on the frame when it is held constant (Zyserman et al., 2017), Pa.
@@ -175,7 +175,7 @@ def rock_physics(
     *,
     depth_step_m: float = SOIL_DEPTH_STEP_M,
     constants: RockPhysics = RockPhysics(),
-) -> RockPhysicsProfile:
+) -> RockPhysicsColumn:
     """The rock physics of soil column `model`, each layer its soil's properties (its type's or
     its own), its coordination number and its non-slipping fraction, under its water table's
     head: sampled every `depth_step_m` from `depth_step_m` to its bottom, a layer holding a sample
@@ -226,7 +226,7 @@ def rock_physics(
         porosities,
         bulk_densities_kg_per_m3,
     )
-    return RockPhysicsProfile(
+    return RockPhysicsColumn(
         depths_m=depths_m,
         pressure_heads_m=pressure_heads_m,
         saturations=saturations,
@@ -258,13 +258,13 @@ def elastic_column(
     soil is at the column's bottom reaches down for ever, which a ground seldom does, so a column
     compared with a model that assumes what is under it (Silex's, trained over a fixed bedrock)
     must hold that substratum, or the curve's low frequencies will not match."""
-    profile = rock_physics(model, depth_step_m=depth_step_m, constants=constants)
-    spacings_m = np.diff(profile.depths_m)
+    physics = rock_physics(model, depth_step_m=depth_step_m, constants=constants)
+    spacings_m = np.diff(physics.depths_m)
     layers = (
         spacings_m,
-        profile.shear_velocities_m_per_s[: spacings_m.size],
-        profile.compressional_velocities_m_per_s[: spacings_m.size],
-        profile.bulk_densities_kg_per_m3[: spacings_m.size],
+        physics.shear_velocities_m_per_s[: spacings_m.size],
+        physics.compressional_velocities_m_per_s[: spacings_m.size],
+        physics.bulk_densities_kg_per_m3[: spacings_m.size],
     )
     under = model.substratum
     if under is not None:

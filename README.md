@@ -15,12 +15,12 @@ Raw waveforms go in; dispersion curves and inverted velocity models come out. Ea
 - **Correlation & stacking** — cross-correlation, active-shot correlation (each shot's gather on its true geometry), linear/root/phase-weighted stacking, a stack for each geometry (the records whose traces lie at the same distances from their sources).
 - **Beamforming** — cross-beamforming.
 - **Dispersion analysis** — phase-shift and FTAN dispersion imaging, images stacked (linearly, by root or by their ridges' entropy); curve picking within a box a mode (`PickBox`), inside a lasso (`PickLasso`) or automatically, mode after mode (`PickModes`), each pick with its uncertainty.
-- **Seismic inversion** — Bayesian inversion (MCMC) of dispersion curves into 1D Vs profiles: Rayleigh or Love waves, phase or group velocities, any mode, each curve with its uncertainties (a curve without them is refused), each model's curves computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
+- **Seismic inversion** — Bayesian inversion (MCMC) of dispersion curves into 1D Vs columns: Rayleigh or Love waves, phase or group velocities, any mode, each curve with its uncertainties (a curve without them is refused), each model's curves computed by surf96 (Herrmann's Computer Programs in Seismology). The number of layers is chosen by the data (reversible-jump MCMC with parallel tempering) or given (DREAM(ZS)); the picks' noise is estimated with the model. The samplers and their forward model run in sigpipe's compiled core, [`sigpipe-core`](core/README.md) (Rust), as does the phase shift's sum. See [References](#references).
 - **Petrophysical inversion** — AI inversion of Rayleigh-wave dispersion curves to 1D soil models (via [`silex`](https://github.com/josecunhateixeira/silex)). A Silex model is one site's: every new site needs its own training and model, which gives its whole ground to the training (`Generation` has no site's defaults). A model is a folder of its network, card and vocabulary, and `check_silex_model` says what is missing or wrong in one. What a network takes and writes is stated once, in `sigpipe.objects.inversion.silex`, for silex's training and sigpipe's prediction: a generation's vocabulary, a soil column's sentence and back, a curve's velocities scaled by a card. A curve short of the model's band by a fifth of it at most, at either end, is extended to it, by how much its measures say; one further off, or too slow or too fast for the model, is refused (`range_gaps`).
 - **Forward modeling** — a layered ground's surface waves: every mode's phase velocities of Rayleigh or Love waves, by surf96's period equations as disba solves them, and their group velocities, exact from each mode's energy integrals; Rayleigh waves' ellipticities, each mode's eigenfunctions, energy integrals and sensitivity kernels, and what a vertical force at the surface excites of each Rayleigh mode; soil models through their rock physics (van Genuchten's saturation, Hill's grains, Wood's pore fluid, Hertz-Mindlin's frame and Biot-Gassmann's velocities, on Carsel and Parrish's ten soil types or a soil's own properties); a column's curve by the `ModeCurve` step, a soil column's through `ElasticColumn`.
-- **Synthetic records** — a ground's active shot gathers by the full wave field of SPECFEM2D's spectral elements, sigpipe's one waveform forward model, active shots only (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the force the wavelet's causal half-integral (a band's, a Ricker, an Ormsby, a Klauder, a sinusoid or a user's file of two columns), the records downward positive; each shot and receiver on the surface or at its depth below it (a buried shot, a borehole), a receiver at the shot's point, where the waves are singular, left out of that shot's record. The ground is one column, a section's or a grid's columns, a section drawn by hand (`Drawing`: interfaces making its layers, the last one's half-space below them, and shapes over them hiding what they cover: outlines, circles, ellipses or rectangles; soils under a water table, over a grid's or a section's ground), its mesh following every boundary, or a line's two columns and the change between them (`LineGround`); a line adds its noises (white or band-limited noise, bursts and spikes, bad traces, trigger errors). `FullWaveShots` turns a line's acquisitions into its records, and `model_line` a whole line from its description (a YAML file: the ground and its quality factor, receivers, shots, record, source, noise, SPECFEM2D's settings and a seed) into the records, what it drew and its runs' meshes, on the cores given (a run split over them with Open MPI; `check_line` checks its meshes and says how long it takes, before making it), which `write_line` writes as a profile sigpipe reads, with the description, the ground's and the wavelet's files and each run's mesh (a picture and Gmsh's file, `gmsh <file>` to look at it) beside it: a folder holding all that makes the line again. Each run's waves over its section, frame by frame, come with the line where asked (`model_line`'s `frame_count` and `on_waves`), or with one shot's run made alone (`shot_run_waves`); a shot's are its run's at its place and time (`shot_waves`). SPECFEM2D installs by one command ([Installation](#installation)). How the shots are made, a line's file key by key, what each setting does and how they were validated: [docs/specfem2d.md](docs/specfem2d.md).
-- **I/O & figures** — saving/loading for every data type above; their figures, `sigpipe.figures`, a module per domain: the `Plot` step draws records, spectra, an f-k selection, a beam, a dispersion image, curves, elastic and soil columns and an inversion's result, by their kind; a function each draws the others (sections and pseudo-sections along a line, a run's mesh).
-- **MASW on a line** — a line's records to its velocity section, in the same layers: profiles and windows, a line's processing (the records' steps, a record's own where it has them, and each window's, saved as YAML), runs over a line into folders (`run_line`), picks, the inversion of each window and the sections of the line, and the measures of their quality (a shot's first breaks by Maeda's AIC, its time from those nearest it). [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
+- **Synthetic records** — a ground's active shot gathers by the full wave field of SPECFEM2D's spectral elements, sigpipe's one waveform forward model, active shots only (axisymmetric or in plane strain, on the CPU or an NVIDIA GPU), the force the wavelet's causal half-integral (a band's, a Ricker, an Ormsby, a Klauder, a sinusoid or a user's file of two columns), the records downward positive; each shot and receiver on the surface or at its depth below it (a buried shot, a borehole), a receiver at the shot's point, where the waves are singular, left out of that shot's record. The ground is one column, a section's or a grid's columns, a section drawn by hand (`Drawing`: interfaces making its layers, the last one's half-space below them, and shapes over them hiding what they cover: outlines, circles, ellipses or rectangles; soils under a water table, over a grid's or a section's ground), its mesh following every boundary, or a profile's two columns and the change between them (`ProfileGround`); a profile adds its noises (white or band-limited noise, bursts and spikes, bad traces, trigger errors). `FullWaveShots` turns a profile's acquisitions into its records, and `model_profile` a whole profile from its description (a YAML file: the ground and its quality factor, receivers, shots, record, source, noise, SPECFEM2D's settings and a seed) into the records, what it drew and its runs' meshes, on the cores given (a run split over them with Open MPI; `check_profile` checks its meshes and says how long it takes, before modeling it), which `write_modeled_profile` writes as a profile sigpipe reads, with the description, the ground's and the wavelet's files and each run's mesh (a picture and Gmsh's file, `gmsh <file>` to look at it) beside it: a folder holding all that models the profile again. Each run's waves over its section, frame by frame, come with the profile where asked (`model_profile`'s `frame_count` and `on_waves`), or with one shot's run modeled alone (`shot_run_waves`); a shot's are its run's at its place and time (`shot_waves`). SPECFEM2D installs by one command ([Installation](#installation)). How the shots are modeled, a profile's file key by key, what each setting does and how they were validated: [docs/specfem2d.md](docs/specfem2d.md).
+- **I/O & figures** — saving/loading for every data type above; their figures, `sigpipe.figures`, a module per domain: the `Plot` step draws records, spectra, an f-k selection, a beam, a dispersion image, curves, elastic and soil columns and an inversion's result, by their kind; a function each draws the others (sections and pseudo-sections along a profile, a run's mesh).
+- **MASW on a profile** — a profile's records to its velocity section, in the same layers: profiles and windows, a profile's processing (the records' steps, a record's own where it has them, and each window's, saved as YAML), runs over a profile into folders (`run_profile`), picks, the inversion of each window and the sections of the profile, and the measures of their quality (a shot's first breaks by Maeda's AIC, its time from those nearest it). [PAC](https://github.com/JoseCunhaTeixeira/PAC) (the web application) and [PACo](https://github.com/JoseCunhaTeixeira/PACo) are built on it.
 - **Configs** — a pipeline is a model: written to YAML and read back (`Pipeline.save`, `Pipeline.load`), each mistake in a file said on a line of its own.
 
 ## Project structure
@@ -38,8 +38,8 @@ src/sigpipe/
 │                  # chained in a Pipeline written and read as YAML
 ├── running/       # The way to run: a stop between tasks, threads and worker processes, staged
 │                  # writes committed or undone, a cache, file locks
-├── applications/  # The core's steps applied to one use, by code: line/, a line's runs and its
-│                  # modeling
+├── applications/  # The core's steps applied to one use, by code: profile/, a profile's runs and
+│                  # its modeling
 ├── specfem2d.py   # python -m sigpipe.specfem2d: SPECFEM2D built (install) and found (check)
 └── silex.py       # python -m sigpipe.silex: the Silex models sigpipe bundles, copied from silex's (bundle)
 
@@ -61,11 +61,11 @@ import path, its file's. The layers import one way, as `tests/test_homogeneity.p
   domain or of the domains before it.
 - `pipelines` import objects, `running`, `algorithms` and `figures`.
 - `applications` import the core and never one another; the core never imports them. An
-  application computes nothing and draws nothing: `applications.line` runs a line's
-  processing into a run's folder (`run_line`), picks its windows and labels its modes, inverts
-  them (`invert_window`, `invert_line`), saves the line's products (its sections and
-  comparisons) and models a line from its description (`model_line`, `write_line`), each by the
-  core's algorithms and figures.
+  application computes nothing and draws nothing: `applications.profile` runs a profile's
+  processing into a run's folder (`run_profile`), picks its windows and labels its modes, inverts
+  them (`invert_window`, `invert_profile`), saves the profile's products (its sections and
+  comparisons) and models a profile from its description (`model_profile`,
+  `write_modeled_profile`), each by the core's algorithms and figures.
 
 ## Installation
 
@@ -106,7 +106,7 @@ uv run python -m sigpipe.specfem2d check                        # which SPECFEM2
 
 sigpipe finds a folder of one's own where `SIGPIPE_SPECFEM2D` names its `bin` (`~/specfem2d/bin`), as the command says. Another release, untested, goes only into a folder of one's own (the install command's folder and images are v8.1.0's): `--version <tag or branch> --commit <its commit> --folder <folder>`, the build checking the release is at the commit.
 
-The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUDA toolkit for `--cuda`); it installs no system package and says how to get what it misses, on Linux, on macOS with Homebrew's gfortran and on Windows in WSL. Where Open MPI's Fortran compiler (`mpif90`) is found, SPECFEM2D is built with it and a run can share the cores it is given (Debian and Ubuntu: `sudo apt install libopenmpi-dev openmpi-bin`; Fedora: `sudo dnf install openmpi-devel`, then `module load mpi/openmpi`; Arch: `sudo pacman -S openmpi`; macOS: `brew install open-mpi`; the image holds it); without it, or where SPECFEM2D does not build with it, a run takes one core, and installing it then running the install again shares them. `check` says which. The build fixes SPECFEM2D's C-PML under attenuation, whose edges read relaxation rates it never set (its record says so, and `check` says where a build lacks the fix): a run of a build without it can stop at its start, often split over cores. A run split over cores that stops at its start twice is made on one process, warned with its log's last lines; one on one process that stops fails. On a GPU, SPECFEM2D v8.1.0 runs only plane-strain runs without C-PML (`Specfem2D(absorbing_boundary="stacey")` or `"none"`, free edges); the others, the default C-PML's too, run on the CPU. sigpipe looks for SPECFEM2D in the folder `SIGPIPE_SPECFEM2D` names (a build of one's own, another release warned as untested), then the install command's folder, the PATH and the image. It keeps the runs in `~/.cache/sigpipe/specfem2d` (or `SIGPIPE_SPECFEM2D_CACHE`), each read again rather than run twice; the tests that need SPECFEM2D skip without it.
+The build needs git, make, gfortran and a C and a C++ compiler (and NVIDIA's CUDA toolkit for `--cuda`); it installs no system package and says how to get what it misses, on Linux, on macOS with Homebrew's gfortran and on Windows in WSL. Where Open MPI's Fortran compiler (`mpif90`) is found, SPECFEM2D is built with it and a run can share the cores it is given (Debian and Ubuntu: `sudo apt install libopenmpi-dev openmpi-bin`; Fedora: `sudo dnf install openmpi-devel`, then `module load mpi/openmpi`; Arch: `sudo pacman -S openmpi`; macOS: `brew install open-mpi`; the image holds it); without it, or where SPECFEM2D does not build with it, a run takes one core, and installing it then running the install again shares them. `check` says which. The build fixes SPECFEM2D's C-PML under attenuation, whose edges read relaxation rates it never set (its record says so, and `check` says where a build lacks the fix): a run of a build without it can stop at its start, often split over cores. A run split over cores that stops at its start twice is modeled on one process, warned with its log's last lines; one on one process that stops fails. On a GPU, SPECFEM2D v8.1.0 runs only plane-strain runs without C-PML (`Specfem2D(absorbing_boundary="stacey")` or `"none"`, free edges); the others, the default C-PML's too, run on the CPU. sigpipe looks for SPECFEM2D in the folder `SIGPIPE_SPECFEM2D` names (a build of one's own, another release warned as untested), then the install command's folder, the PATH and the image. It keeps the runs in `~/.cache/sigpipe/specfem2d` (or `SIGPIPE_SPECFEM2D_CACHE`), each read again rather than run twice; the tests that need SPECFEM2D skip without it.
 
 `sigpipe-core`, sigpipe's compiled core, comes as prebuilt wheels (CPython 3.14 on Linux x86_64 and aarch64, Windows x64, macOS) from its index, which `pyproject.toml` names: no Rust toolchain needed, for sigpipe as for PAC, PACo and silex, which install it through sigpipe. Elsewhere it builds from source with Rust ([rustup.rs](https://rustup.rs)). How it is released: [core/README.md](core/README.md).
 
@@ -135,7 +135,7 @@ from sigpipe.pipelines.steps.records import (
     WhitenOnebitApodized,
 )
 
-# The line's 7 receivers, 1 m apart; a passive record's source stands at the first.
+# The profile's 7 receivers, 1 m apart; a passive record's source stands at the first.
 receivers = tuple(Coordinate(x_m=x, y_m=0, z_m=0) for x in range(7))
 acquisition = LinearAcquisition(source=receivers[0], receivers=receivers)
 file_paths = sorted(Path("records").glob("*.mseed"))  # its records, in any format ObsPy reads
@@ -188,20 +188,20 @@ To add a method, for instance a CNN dispersion picker: write `pick_cnn(image, *,
 
 A program's own object is a `Model` as sigpipe's are: `HDF5 = True` (a class variable) for one of large arrays, written as HDF5 rather than JSON. `Save` writes it as any object, and `Plot` draws it once its figure is registered: `figure.register(MyObject, plot_my_object)` (`sigpipe.pipelines.steps.files.figure`; the function takes the object and returns a matplotlib `Figure`).
 
-## MASW on a line
+## MASW on a profile
 
-A line's records to its velocity section, the way PAC processes them. A **profile** is a folder of records with a `receiver_positions.yaml` (each trace's receiver, in the records' trace order, in any order of x: `read_profile` sorts the receivers by x and keeps each one's trace, `Profile.trace_indices`, `read_stream` puts a record's traces in that order, and `read_record` reads a record as the line does) and, for shots, a `source_positions.yaml`. A **run** writes `<processing folder>/<profile>/<run_id>/`: its manifest (`run.json`), each record's folder under `records/` and one `xmid_<x>/` folder per window. Its manifest grows with it, written as it starts, once its records are done and as each window finishes; how it ended (completed, stopped or failed, with its error) is None until it ends. While it runs, its runner holds its lock (`being_computed` says so); `list_runs` lists every run, one whose process was killed with the windows it finished.
+A profile's records to its velocity section, the way PAC processes them. A **profile** is a folder of records with a `receiver_positions.yaml` (each trace's receiver, in the records' trace order, in any order of x: `read_profile` sorts the receivers by x and keeps each one's trace, `Profile.trace_indices`, `read_stream` puts a record's traces in that order, and `read_record` reads a record as the profile does) and, for shots, a `source_positions.yaml`. A **run** writes `<processing folder>/<profile>/<run_id>/`: its manifest (`run.json`), each record's folder under `records/` and one `xmid_<x>/` folder per window. Its manifest grows with it, written as it starts, once its records are done and as each window finishes; how it ended (completed, stopped or failed, with its error) is None until it ends. While it runs, its runner holds its lock (`being_computed` says so); `list_runs` lists every run, one whose process was killed with the windows it finished.
 
 ```python
 from pathlib import Path
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
-from sigpipe.applications.line.folder import find_run, load_image
-from sigpipe.applications.line.inversion import invert_line
-from sigpipe.applications.line.picking import save_pick
-from sigpipe.applications.line.processing import LineProcessing
-from sigpipe.applications.line.products import save_line, save_line_figures
-from sigpipe.applications.line.runner import run_line
+from sigpipe.applications.profile.folder import find_run, load_image
+from sigpipe.applications.profile.inversion import invert_profile
+from sigpipe.applications.profile.picking import save_pick
+from sigpipe.applications.profile.processing import ProfileProcessing
+from sigpipe.applications.profile.products import save_profile_figures, save_profile_products
+from sigpipe.applications.profile.runner import run_profile
 from sigpipe.io.profile_folder import read_profile
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.objects.dispersion.picking import Picking
@@ -211,13 +211,13 @@ records_folder = Path("data/records")
 processing_folder = Path("data/processing")
 
 if __name__ == "__main__":  # the run's worker processes need this guard
-    # Process a profile by a line's processing written as YAML, in windows of its own.
-    processing = LineProcessing.load(Path("active.yaml")).replace(
+    # Process a profile by a processing written as YAML, in windows of its own.
+    processing = ProfileProcessing.load(Path("active.yaml")).replace(
         windowing=Windowing(receiver_count=24, receiver_step=12)
     )
     folder = records_folder / "active_p1"
     profile = read_profile(folder)  # named by its folder
-    manifest = run_line(processing, profile, folder, processing_folder / profile.name, workers=4)
+    manifest = run_profile(processing, profile, folder, processing_folder / profile.name, workers=4)
     run_folder = find_run(manifest.run_id, processing_folder)
 
     picked = []
@@ -228,9 +228,9 @@ if __name__ == "__main__":  # the run's worker processes need this guard
             if curves is not None and curves.curves[0].mode == 0:  # from mode 0 up
                 save_pick(run_folder / window.folder, image, curves.curves[0])
                 picked.append(window.folder)
-    invert_line(run_folder, picked, FreeLayers(), Sampling(), modes=(0,), workers=4)
+    invert_profile(run_folder, picked, FreeLayers(), Sampling(), modes=(0,), workers=4)
     # Its sections, pseudo-sections and comparisons, and their figures.
-    save_line_figures(run_folder, save_line(run_folder))
+    save_profile_figures(run_folder, save_profile_products(run_folder))
 ```
 
 ## Development
@@ -244,7 +244,7 @@ uv run pyright                                    # types: src, tests, experimen
 uv run pre-commit install                         # ruff, pyright and hygiene checks on every commit
 ```
 
-CI runs the lint, format, types and test checks on every push and pull request ([ci.yml](.github/workflows/ci.yml)), on this checkout's core, built there, with the Silex models copied in from silex. `tests/test_docs.py` runs this README's Python blocks and the SPECFEM2D guide's line.
+CI runs the lint, format, types and test checks on every push and pull request ([ci.yml](.github/workflows/ci.yml)), on this checkout's core, built there, with the Silex models copied in from silex. `tests/test_docs.py` runs this README's Python blocks and the SPECFEM2D guide's profile.
 
 Working on the core takes Rust: `uv pip install ./core` puts this checkout's over the released one, and `uv run --no-sync pytest` keeps it (a plain `uv run`, the commit hook's pyright too, puts the released one back). Its wheels are built and published by [core-wheels.yml](.github/workflows/core-wheels.yml) on a tag `core-v<version>` ([core/README.md](core/README.md)).
 

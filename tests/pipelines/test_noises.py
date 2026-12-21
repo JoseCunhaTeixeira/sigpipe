@@ -1,12 +1,12 @@
 """The noises (pipelines.steps.forward, each its function's settings: algorithms.forward.waveform
-.noises): what a line adds to its records, each record drawn from its own stream, the bad traces
+.noises): what a profile adds to its records, each record drawn from its own stream, the bad traces
 the same in every record; the records SPECFEM2D's shots (the stub's: conftest's specfem_runs)
-over a small line."""
+over a small profile."""
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
-from small_line import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS
+from small_profile import ACQUISITIONS, SAMPLING_FREQUENCY_HZ, SHOTS
 
 from sigpipe.algorithms.forward.waveform.noises import add_white_noise, drawn_bad_traces
 from sigpipe.algorithms.forward.waveform.seeds import Draw, generator

@@ -1,5 +1,5 @@
-"""A stream's spectra: each trace's amplitude spectrum at its receiver along the line, and the band
-drawn over them, written as HDF5 (`Model.save`)."""
+"""A stream's spectra: each trace's amplitude spectrum at its receiver along the profile, and the
+band drawn over them, written as HDF5 (`Model.save`)."""
 
 from typing import Annotated, ClassVar, Self
 
@@ -10,7 +10,7 @@ from sigpipe.objects.model import Float32Array, Float64Array, Model, array_schem
 
 class TraceSpectra(Model):
     """Each trace's amplitude spectrum (`amplitudes`, a row a trace, 0 to 1 of its own largest) at
-    its receiver's position along the line (`positions_m`, m), at `frequencies_hz` (Hz, 0 to
+    its receiver's position along the profile (`positions_m`, m), at `frequencies_hz` (Hz, 0 to
     Nyquist); the band drawn over them (`min_frequency_hz` to `max_frequency_hz`, Hz: the usable
     band its stream's measures found), none when neither is given."""
 

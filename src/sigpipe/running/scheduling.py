@@ -1,5 +1,5 @@
 """Work in parts that a pool's workers share: each part runs on the first worker free, then the
-work's last step on the parts' outputs, in a worker too. A line's windows inverted so keep every
+work's last step on the parts' outputs, in a worker too. A profile's windows inverted so keep every
 worker busy while chains remain: each window's chains on whichever worker is free, the costliest
 first, then its files as soon as its chains are in.
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from sigpipe.algorithms.acquisition.window_length import window_length_m
-from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.profile.processing import ProfileProcessing
 from sigpipe.objects.acquisition.profile import Profile
 from sigpipe.objects.acquisition.window import Exclusions
 from sigpipe.objects.grounds.petro_model import PetroModel
@@ -49,7 +49,7 @@ class WindowOutcome(Model):
     # records with the same steps.
     cached: bool = False
     # Its own shot range (m from its middle), where a run sets one window by window; None: the
-    # line's windowing, or no bound.
+    # profile's windowing, or no bound.
     min_distance_m: float | None = None
     max_distance_m: float | None = None
 
@@ -65,20 +65,20 @@ class RunManifest(Model):
 
     run_id: str
     profile: Profile  # as the run read it: its records named, no folder
-    processing: LineProcessing  # each step as it ran, a value the data give left to None
+    processing: ProfileProcessing  # each step as it ran, a value the data give left to None
     versions: dict[str, str]
     # The records and position files read, as they were when the run started; empty for a
     # run.json written before they were recorded.
     inputs: tuple[InputFile, ...] = ()
     started_at: datetime
     finished_at: datetime | None  # None until it ends
-    position_count: int  # windows the line allows, before shot selection
+    position_count: int  # windows the profile allows, before shot selection
     # In file order; empty for a run whose run.json has no records.
     records: tuple[RecordOutcome, ...] = ()
     windows: tuple[WindowOutcome, ...]  # sorted by xmid
     # What was taken out of the windows: the phase shift done again leaves them out too.
     exclusions: Exclusions = Exclusions()
-    # None until it ends: being computed while the line runner holds its lock (being_computed),
+    # None until it ends: being computed while the profile runner holds its lock (being_computed),
     # else its process was killed, the windows that had finished kept; completed for a run.json
     # written before it was said.
     ended: RunEnd | None = "completed"
@@ -119,7 +119,7 @@ class PetroOutcome(Model):
 
 
 def window_length(run_folder: Path) -> float | None:
-    """A window's length along the line (m), from its first receiver to its last, as run folder
+    """A window's length along the profile (m), from its first receiver to its last, as run folder
     `run_folder`'s manifest (run.json) says; None without one."""
     path = run_folder / MANIFEST_FILE
     if not path.exists():

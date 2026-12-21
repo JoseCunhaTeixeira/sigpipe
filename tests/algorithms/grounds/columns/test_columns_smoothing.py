@@ -1,5 +1,5 @@
-"""A column smoothed (algorithms/grounds/columns/smoothing.py): its layers' values a continuous
-profile, its boundaries softened, sampled every depth step."""
+"""A column smoothed (algorithms/grounds/columns/smoothing.py): its layers' values continuous
+down it, its boundaries softened, sampled every depth step."""
 
 import numpy as np
 from layered_grounds import layered

@@ -1,13 +1,13 @@
-"""A stage's results set aside before new ones replace them (sigpipe.applications.line.folder):
+"""A stage's results set aside before new ones replace them (sigpipe.applications.profile.folder):
 moved, or copied, into the window's replaced/<time>_<stage>/, nothing else touched; a unit's
 failure written in its folder's error log."""
 
 from pathlib import Path
 
 import pytest
-from synthetic import line_processing, run_synthetic_line
+from synthetic import profile_processing, run_synthetic_profile
 
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     ERROR_LOG_FILE,
     REPLACED_FOLDER,
     STAGE_FILES,
@@ -117,8 +117,8 @@ def test_a_failure_is_said_as_an_outcome_says_it_its_traceback_in_its_folders_er
 def test_a_runs_windows_are_those_its_manifest_lists(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(
-        records_folder, processing_folder, "shots", line_processing("active")
+    manifest = run_synthetic_profile(
+        records_folder, processing_folder, "shots", profile_processing("active")
     )
     run_folder = find_run(manifest.run_id, processing_folder)
     # A window its process was computing when it was killed: its window.json and staging folder.

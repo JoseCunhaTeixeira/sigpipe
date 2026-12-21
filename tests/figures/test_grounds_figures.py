@@ -1,5 +1,5 @@
 """The grounds' shear velocities are drawn in terrain's colors up to its brown, its white top left
-out (a light page hides it): a line's section and a soil section's rock physics alike."""
+out (a light page hides it): a profile's section and a soil section's rock physics alike."""
 
 from collections.abc import Callable
 
@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 
-from sigpipe.figures.grounds import plot_line_section, plot_rock_physics_grids
-from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid
+from sigpipe.figures.grounds import plot_profile_section, plot_rock_physics_grids
+from sigpipe.objects.grounds.sections import ProfileSection, RockPhysicsGrid
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 
 POSITIONS_M = np.array([0.0, 10.0])
@@ -17,9 +17,9 @@ ELEVATIONS_M = np.array([0.0, -1.0])
 SHEAR_VELOCITIES_M_PER_S = np.array([[200.0, 400.0], [200.0, 400.0]], dtype=np.float32)
 
 
-def _line_section() -> Figure:
-    return plot_line_section(
-        LineSection(
+def _profile_section() -> Figure:
+    return plot_profile_section(
+        ProfileSection(
             grid=VelocityGrid(
                 positions_m=POSITIONS_M,
                 elevations_m=ELEVATIONS_M,
@@ -45,7 +45,9 @@ def _rock_physics() -> Figure:
     return plot_rock_physics_grids({"shear_velocity_m_per_s": grid})
 
 
-@pytest.mark.parametrize("drawn", [_line_section, _rock_physics], ids=["line", "rock_physics"])
+@pytest.mark.parametrize(
+    "drawn", [_profile_section, _rock_physics], ids=["profile", "rock_physics"]
+)
 def test_ground_colours_end_in_brown(drawn: Callable[[], Figure]) -> None:
     figure = drawn()
     colors = figure.axes[0].collections[0].get_cmap()

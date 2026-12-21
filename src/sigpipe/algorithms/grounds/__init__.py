@@ -1,1 +1,1 @@
-"""Grounds: soil columns as elastic ones, and a line's models as sections."""
+"""Grounds: soil columns as elastic ones, and a profile's models as sections."""

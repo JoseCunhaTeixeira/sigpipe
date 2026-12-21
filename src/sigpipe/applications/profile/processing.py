@@ -1,6 +1,6 @@
-"""A line's processing: its mode, its windows, each record's steps (the records' or a record's
-own) and each window's, written as YAML; the rules it must meet on a profile (`check_line`), and a
-record and a window's records as the line reads them (`read_record`, `window_records`)."""
+"""A profile's processing: its mode, its windows, each record's steps (the records' or a record's
+own) and each window's, written as YAML; the rules it must meet on a profile (`check_profile`), and
+a record and a window's records as the profile reads them (`read_record`, `window_records`)."""
 
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
@@ -50,8 +50,8 @@ MODES: dict[ProfileKind, tuple[ProcessingMode, ...]] = {
 DISPERSIONS = (DispersionPhaseShift, DispersionFTAN)
 
 
-class LineProcessing(Model):
-    """A line's processing: in `mode`, its windows along the line (`windowing`), each record's
+class ProfileProcessing(Model):
+    """A profile's processing: in `mode`, its windows along the profile (`windowing`), each record's
     steps (`records`, run once on the whole record, the run's folder its own; a record named in
     `record_steps` its own instead, by its file's name: a shot's own trigger and mute) and each
     window's (`windows`, on its records cut to its receivers; a window named in `window_steps`
@@ -76,18 +76,18 @@ class LineProcessing(Model):
 
     @override
     def save(self, path: Path) -> None:
-        """This line's processing written to `path` as YAML."""
+        """This profile's processing written to `path` as YAML."""
         save_yaml(self, path)
 
     @override
     @classmethod
     def load(cls, path: Path) -> Self:
-        """The line's processing written in `path` (load_yaml: a misspelled step's or setting's
+        """The profile's processing written in `path` (load_yaml: a misspelled step's or setting's
         likely name among its problems)."""
-        return load_yaml(path, cls, "line's processing")
+        return load_yaml(path, cls, "profile's processing")
 
 
-def check_line(processing: LineProcessing, profile: Profile) -> None:
+def check_profile(processing: ProfileProcessing, profile: Profile) -> None:
     """`processing` checked against `profile` before any work: ValueError with every problem
     found, a line each. The rules its steps check in every window that depend on the profile,
     and those without which a step would leave nothing (a window past the records' data, an
@@ -123,7 +123,7 @@ def count_positions(profile: Profile, windowing: Windowing) -> int:
 
 
 def muted(steps: Pipeline) -> bool:
-    """Whether a record's `steps` mute it: a Shift or a Mute among them (a passive line has
+    """Whether a record's `steps` mute it: a Shift or a Mute among them (a passive profile has
     neither)."""
     return any(isinstance(step, Shift | Mute) for step in steps.steps)
 
@@ -140,7 +140,7 @@ def trigger_shift(steps: Pipeline, record: Record) -> float:
 
 
 def muting_keeps_everything(steps: Pipeline, records: Iterable[Record]) -> bool:
-    """Whether `steps` hold a Shift or a Mute that keep everything of `records`, which check_line
+    """Whether `steps` hold a Shift or a Mute that keep everything of `records`, which check_profile
     refuses: no time nor velocity to mute by, and no record moved by its trigger
     (trigger_shift)."""
     shift, mute = steps.first(Shift), steps.first(Mute)
@@ -161,10 +161,11 @@ def shot_time(steps: Pipeline, record: Record) -> float:
 
 
 def read_record(folder: Path, profile: Profile, record: Record) -> Stream:
-    """`record` of `profile` read from profile folder `folder` as the line reads it (read_stream):
-    its traces in the order of the profile's receivers, which are all its acquisition's, its shot
-    the source (a passive record has none: the first receiver stands in, as in build_windows),
-    its trigger time the profile's (None: not known), which a Shift left to None takes."""
+    """`record` of `profile` read from profile folder `folder` as the processing reads it
+    (read_stream): its traces in the order of the profile's receivers, which are all its
+    acquisition's, its shot the source (a passive record has none: the first receiver stands in, as
+    in build_windows), its trigger time the profile's (None: not known), which a Shift left to None
+    takes."""
     source = record.source if record.source is not None else profile.receivers[0]
     stream = read_stream(
         folder, profile, record, LinearAcquisition(source=source, receivers=profile.receivers)
@@ -191,8 +192,8 @@ def window_records(window: Window, streams: Mapping[str, Stream]) -> list[Stream
     return records
 
 
-def _windowing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
-    """The windows on the line: none longer than it, nor a step past it, and one at least with
+def _windowing_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
+    """The windows on the profile: none longer than it, nor a step past it, and one at least with
     a shot in its range."""
     windowing, receivers = processing.windowing, len(profile.receivers)
     problems = [
@@ -211,7 +212,7 @@ def _windowing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     return problems
 
 
-def _record_steps_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+def _record_steps_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
     """Each record given its own steps a record of the profile."""
     names = {record.name for record in profile.records}
     return [
@@ -221,23 +222,23 @@ def _record_steps_rules(processing: LineProcessing, profile: Profile) -> list[st
     ]
 
 
-def _window_steps_rules(processing: LineProcessing, profile: Profile) -> list[str]:
-    """Each window given its own steps a window the line's windowing makes."""
+def _window_steps_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
+    """Each window given its own steps a window the profile's windowing makes."""
     if not processing.window_steps:
         return []
-    # Imported here: the folders' module reads a run's manifest, which holds a LineProcessing.
-    from sigpipe.applications.line.folder import window_folder
+    # Imported here: the folders' module reads a run's manifest, which holds a ProfileProcessing.
+    from sigpipe.applications.profile.folder import window_folder
 
     made = {window_folder(window.xmid_m) for window in build_windows(profile, processing.windowing)}
     return [
-        f"window_steps names window {name}, which the line's windowing does not make."
+        f"window_steps names window {name}, which the profile's windowing does not make."
         for name in processing.window_steps
         if name not in made
     ]
 
 
-def _windows_steps(processing: LineProcessing) -> list[tuple[str, Pipeline]]:
-    """Each set of steps the line's windows run, with what a problem in it begins with (none for
+def _windows_steps(processing: ProfileProcessing) -> list[tuple[str, Pipeline]]:
+    """Each set of steps the profile's windows run, with what a problem in it begins with (none for
     the windows', `window_steps[<folder>]: ` for a window's own)."""
     return [
         ("", processing.windows),
@@ -246,7 +247,7 @@ def _windows_steps(processing: LineProcessing) -> list[tuple[str, Pipeline]]:
 
 
 def _records_steps(
-    processing: LineProcessing, profile: Profile
+    processing: ProfileProcessing, profile: Profile
 ) -> list[tuple[str, Pipeline, tuple[Record, ...]]]:
     """Each set of steps the profile's records run, with what a problem in it begins with (none
     for the records', `record_steps[<name>]: ` for a record's own) and the records that run it;
@@ -262,7 +263,7 @@ def _records_steps(
     return found
 
 
-def _file_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+def _file_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
     """What the runner reads of a run's units: each record's saved stream, each window's saved
     image."""
     problems = [
@@ -281,7 +282,7 @@ def _file_rules(processing: LineProcessing, profile: Profile) -> list[str]:
     return problems
 
 
-def _muting_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+def _muting_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
     """Each record's muting (the records' steps', a record's own) within what it mutes
     (_steps_muting_rules)."""
     return [
@@ -301,12 +302,14 @@ def _steps_muting_rules(
     """A muting that cuts something: a bound, or the trigger it applies (a shot's time origin,
     given or from each record's file); what each of `records`, which run `steps`, keeps once
     moved by its trigger, the pulse at the shot at least and a window that starts within it. A
-    passive line has no shot to mute from. Each problem begins with `where`."""
+    passive profile has no shot to mute from. Each problem begins with `where`."""
     shift, mute = steps.first(Shift), steps.first(Mute)
     if shift is None and mute is None:
         return []
     if mode == ProcessingMode.PASSIVE:
-        return [f"{where}Shift and Mute count from a shot: a passive line has none. Remove them."]
+        return [
+            f"{where}Shift and Mute count from a shot: a passive profile has none. Remove them."
+        ]
     if muting_keeps_everything(steps, records):
         return [
             f"{where}Shift and Mute keep everything: give Mute a time or a velocity, or remove "
@@ -349,7 +352,7 @@ def _steps_muting_rules(
     return problems
 
 
-def _band_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+def _band_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
     """Each band within the profile's, for each record's steps (the records', a record's own) with
     each window's (the windows', a window's own: _steps_band_rules)."""
     return [
@@ -473,7 +476,7 @@ def _whitening_rules(
     return problems
 
 
-def _slicing_rules(processing: LineProcessing, profile: Profile) -> list[str]:
+def _slicing_rules(processing: ProfileProcessing, profile: Profile) -> list[str]:
     """Segments that fit in every record, and that start no further apart than they last, in each
     window's steps (the windows', a window's own)."""
     shortest = min(record.duration_s for record in profile.records)

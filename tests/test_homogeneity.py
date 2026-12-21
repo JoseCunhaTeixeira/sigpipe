@@ -535,7 +535,7 @@ GONE = (
     ("sigpipe.algorithms.grounds.sections.smoothing", None, "VIEW_POSITION_COUNT"),
     ("sigpipe.algorithms.grounds.sections.velocity", None, "VIEW_ELEVATION_COUNT"),
     ("sigpipe.objects.grounds.ground", "Ground", "slowest_shear_velocity_m_per_s"),
-    ("sigpipe.objects.grounds.ground", "LineGround", "slowest_shear_velocity_m_per_s"),
+    ("sigpipe.objects.grounds.ground", "ProfileGround", "slowest_shear_velocity_m_per_s"),
     ("sigpipe.objects.grounds.velocity_model", "VelocityModel", "slowest_shear_velocity_m_per_s"),
     ("sigpipe.objects.grounds.velocity_model", "VelocityGrid", "slowest_shear_velocity_m_per_s"),
     ("sigpipe.objects.grounds.velocity_model", "VelocitySection", "slowest_shear_velocity_m_per_s"),

@@ -85,7 +85,7 @@ def test_linear_mid_position_single_receiver() -> None:
     assert acquisition.mid_position_m == receiver
 
 
-def test_linear_mid_position_splits_line_in_half() -> None:
+def test_linear_mid_position_splits_its_receivers_in_half() -> None:
     acquisition = LinearAcquisition(
         source=Coordinate(x_m=-1.0, y_m=0.0, z_m=0.0),
         receivers=(
@@ -98,7 +98,7 @@ def test_linear_mid_position_splits_line_in_half() -> None:
     assert mid_m.z_m == pytest.approx(0.0)
 
 
-def test_a_lines_middle_is_free_of_float_noise() -> None:
+def test_a_profiles_middle_is_free_of_float_noise() -> None:
     # 0.4 + (0.8 - 0.4) / 2 is 0.6000000000000001 in floats: its place read, written and sent
     # as 0.6, as the receivers' positions are.
     receivers = (Coordinate(x_m=0.4, y_m=0.0, z_m=0.0), Coordinate(x_m=0.8, y_m=0.0, z_m=0.0))
@@ -137,7 +137,7 @@ class Holding(Model):
     acquisition: AnyAcquisition
 
 
-LINE = LinearAcquisition(
+PROFILE = LinearAcquisition(
     source=Coordinate(x_m=-2.0, y_m=0.0, z_m=0.0),
     receivers=(Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), Coordinate(x_m=1.0, y_m=0.0, z_m=0.5)),
 )
@@ -145,10 +145,10 @@ PLANE = PlanarAcquisition(
     source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
     receivers=(Coordinate(x_m=1.0, y_m=2.0, z_m=0.0),),
 )
-ANY = Acquisition(source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=LINE.receivers)
+ANY = Acquisition(source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0), receivers=PROFILE.receivers)
 
 
-@pytest.mark.parametrize("acquisition", [LINE, PLANE, ANY])
+@pytest.mark.parametrize("acquisition", [PROFILE, PLANE, ANY])
 def test_an_acquisition_is_read_back_of_its_class(acquisition: Acquisition) -> None:
     text = Holding(acquisition=acquisition).model_dump_json()
 
@@ -193,8 +193,8 @@ def test_an_acquisition_equals_one_of_its_own_kind_on_the_same_points_only() -> 
     assert linear != Acquisition(source=source, receivers=receivers)
 
 
-def test_a_lines_middle_is_its_receivers_whatever_the_order_they_are_given_in() -> None:
-    """Receivers by offset, as read_streams(by_offset=True) gives a shot inside the line."""
+def test_a_profiles_middle_is_its_receivers_whatever_the_order_they_are_given_in() -> None:
+    """Receivers by offset, as read_streams(by_offset=True) gives a shot inside the profile."""
     source = Coordinate(x_m=2.5, y_m=0.0, z_m=0.0)
     by_x = LinearAcquisition(source=source, receivers=_points(0.0, 1.0, 2.0, 3.0, 4.0, 5.0))
     by_offset = LinearAcquisition(source=source, receivers=_points(3.0, 2.0, 1.0, 4.0, 0.0, 5.0))

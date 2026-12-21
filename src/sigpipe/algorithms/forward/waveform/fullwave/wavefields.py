@@ -1,4 +1,4 @@
-"""A shot's waves over the section, frame by frame, from the dumps of the run that makes its record
+"""A shot's waves over the section, frame by frame, from the dumps of the run that models its record
 (runs.Frames; shots.synthesize_shots and shots.shot_run_waves): SPECFEM2D's points' motion read
 onto a regular grid over the run's section, from its shot (run_wavefield, gridded), and a shot's
 waves its run's at its place and time (shot_waves).
@@ -11,7 +11,7 @@ waves its run's at its place and time (shot_waves).
   mirror (MIRROR_SIGNS: a vertical force's or an explosion's horizontal motion turned over, a
   horizontal force's vertical one).
 - The vertical motion is downward positive, as the records' (SPECFEM2D's z points up); the
-  horizontal one along the line, toward its increasing positions.
+  horizontal one along the profile, toward its increasing positions.
 - A run's frames are at their times from its start ((their step - 1) time steps from the
   wavelet's onset); a shot's, in its record, those plus the shot's time there less the wavelet's
   lead, as its records are delayed (shots)."""
@@ -74,10 +74,10 @@ def run_wavefield(
 def shot_waves(
     run_waves: Wavefield, shot_position_m: float, shot_time_s: float, wavelet: Wavelet
 ) -> Wavefield:
-    """The waves of the shot at `shot_position_m` (m along the line) and `shot_time_s` (s in its
+    """The waves of the shot at `shot_position_m` (m along the profile) and `shot_time_s` (s in its
     record) from its run's (run_wavefield's: from its shot, at their times from the run's start,
-    `wavelet`'s onset): along the line from the shot's position, at their times in its record (the
-    module says how)."""
+    `wavelet`'s onset): along the profile from the shot's position, at their times in its record
+    (the module says how)."""
     return run_waves.replace(
         positions_m=run_waves.positions_m + shot_position_m,
         times_s=run_waves.times_s + shot_time_s - wavelet.lead_time_s,

@@ -2,7 +2,7 @@
 
 A shot's surface waves carry most of its energy: each trace's envelope peaks on them. The peaks'
 apparent velocities (offset over peak time, from the shot) spread over the velocities the waves
-cross the line at; their interquartile range is the cone a mute keeps, widened by the caller.
+cross the profile at; their interquartile range is the cone a mute keeps, widened by the caller.
 Energy arriving before the cone's fast edge is body waves or refractions, which a mute around the
 cone takes out of the dispersion image. Traces nearer the shot than a few receiver spacings are
 left out: their peaks sit in the near field, at the source's own delay."""

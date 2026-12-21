@@ -28,14 +28,14 @@ class _Plain(Model):
     kind: Literal["plain"] = "plain"
 
 
-class _Line(Model):
+class _Profile(Model):
     ground: Annotated[_Layers | _Drawn | _Plain, Field(discriminator="kind")]
 
 
 def _explained(values: object) -> list[str]:
     with pytest.raises(ValidationError) as refused:
-        _Line.model_validate(values)
-    return explain_errors(refused.value, _Line)
+        _Profile.model_validate(values)
+    return explain_errors(refused.value, _Profile)
 
 
 def test_a_kinds_error_is_explained_at_the_key_its_writer_wrote() -> None:

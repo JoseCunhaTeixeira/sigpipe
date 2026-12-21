@@ -11,10 +11,10 @@ from sigpipe.objects.records.stream import MotionQuantity
 
 class Wavefield(Model):
     """A shot's waves over the section on a regular grid, frame by frame: `positions_m` (its
-    columns, m along the line, increasing), `elevations_m` (its rows, m, from the top down),
+    columns, m along the profile, increasing), `elevations_m` (its rows, m, from the top down),
     `times_s` (each frame's time in the shot's record, s), and the ground's motion there,
     `vertical_amplitudes` (downward positive, as the records') and `horizontal_amplitudes` (along
-    the line, toward its increasing positions), each (frames, rows, columns), of the motion
+    the profile, toward its increasing positions), each (frames, rows, columns), of the motion
     `quantity` (a displacement in m, a velocity in m/s or an acceleration in m/s²), NaN at the
     grid points above the ground's surface. Saved and loaded as HDF5."""
 

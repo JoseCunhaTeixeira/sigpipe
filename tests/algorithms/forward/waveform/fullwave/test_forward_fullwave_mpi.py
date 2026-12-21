@@ -3,8 +3,8 @@ itself (slow; skipped without it, or where it is built without Open MPI): a spli
 dumps what one process does, to float32's last digits (a one-process run's dumps cut to its points,
 SPECFEM2D padding them there), under C-PML elastic and damped (whose start SPECFEM2D stops without
 build.sh's fix), under Stacey's edges damped and axisymmetric, and a split run's trial times it.
-Each run split is made split: one made on one process (stopped at its start twice: runs._executed)
-fails them."""
+Each run split is modeled split: one modeled on one process (stopped at its start twice:
+runs._executed) fails them."""
 
 from pathlib import Path
 
@@ -81,10 +81,10 @@ def _run(settings: Specfem2D = PLANE_STRAIN, quality_factor: float | None = None
     )
 
 
-def _made(
+def _modeled(
     run: runs.Run, cores: int, cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """`run` made on `cores` in a cache of its own: its record, and its dumped points and their
+    """`run` modeled on `cores` in a cache of its own: its record, and its dumped points and their
     motion as simulate hands them over."""
     monkeypatch.setenv(runs.CACHE_VARIABLE, str(cache))
     dumped: list[tuple[np.ndarray, np.ndarray]] = []
@@ -120,8 +120,8 @@ def test_a_run_split_over_two_processes_records_what_one_process_does(
 ) -> None:
     run = _run(settings, quality_factor)
 
-    record, points_m, frames = _made(run, 1, tmp_path / "one", monkeypatch)
-    split_record, split_points_m, split_frames = _made(run, 2, tmp_path / "two", monkeypatch)
+    record, points_m, frames = _modeled(run, 1, tmp_path / "one", monkeypatch)
+    split_record, split_points_m, split_frames = _modeled(run, 2, tmp_path / "two", monkeypatch)
 
     assert len(np.unique(points_m, axis=0)) == len(points_m)  # one process's each once: unpadded
     points_m, frames = _each_once(points_m, frames)
@@ -139,10 +139,10 @@ def test_a_trial_times_a_split_run() -> None:
 
     timed = runs.time_runs([run], 2)
 
-    (made,) = timed.rounds
-    assert made.processes == (2,)
-    assert made.step_s > 0.0 and made.start_s > 0.0
-    assert made.step_count == int(
+    (tried,) = timed.rounds
+    assert tried.processes == (2,)
+    assert tried.step_s > 0.0 and tried.start_s > 0.0
+    assert tried.step_count == int(
         next(
             row.split("=")[1]
             for row in run.files["DATA/Par_file"].decode().splitlines()

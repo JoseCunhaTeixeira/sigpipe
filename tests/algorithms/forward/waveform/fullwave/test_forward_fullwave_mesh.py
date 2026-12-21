@@ -55,7 +55,7 @@ from sigpipe.objects.grounds.drawing import (
     ModeledGround,
     WaterTable,
 )
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround
 from sigpipe.objects.grounds.petro_model import Soil, SoilType
 from sigpipe.objects.grounds.velocity_model import (
     Elastic,
@@ -115,13 +115,13 @@ VP_JUMP = layered(
 STATION_POSITIONS_M = np.arange(1.0, 31.0)
 SECTION_STATION_POSITIONS_M = np.array([-14.0, -9.0, -3.0, -1.0, 1.0, 2.0, 5.0, 17.0, 30.0])
 FAULT_POSITION_M = 12.3
-SHOT_POSITION_M = 5.0  # the lines' shot, its side to the right
+SHOT_POSITION_M = 5.0  # the profiles' shot, its side to the right
 
 
-def _line(
+def _profile(
     change: LateralChange, left: VelocityModel, right: VelocityModel, end_m: float
-) -> LineGround:
-    return LineGround(
+) -> ProfileGround:
+    return ProfileGround(
         change=change,
         left=left.column(0.0),
         right=right.column(0.0),
@@ -130,13 +130,13 @@ def _line(
     )
 
 
-def _fault(left: VelocityModel = THIN, right: VelocityModel = THICKER) -> LineGround:
-    return _line(LateralChange.FAULT, left, right, FAULT_POSITION_M)
+def _fault(left: VelocityModel = THIN, right: VelocityModel = THICKER) -> ProfileGround:
+    return _profile(LateralChange.FAULT, left, right, FAULT_POSITION_M)
 
 
-def _channel() -> LineGround:
+def _channel() -> ProfileGround:
     """THIN's ground with a channel of THICKER's from 12.3 to 18.3 m."""
-    return _line(LateralChange.CHANNEL, THIN, THICKER, FAULT_POSITION_M + 6.0)
+    return _profile(LateralChange.CHANNEL, THIN, THICKER, FAULT_POSITION_M + 6.0)
 
 
 def _raster(lens: bool) -> VelocityGrid:
@@ -225,9 +225,9 @@ class Case(Model):
 # with a channel, a deep bedrock with a fault, another varying), 45 m long, kept as they were
 # drawn; a fast half-space under bent boundaries (deep_fault).
 DRAWN = {
-    name: LineGround.model_validate(ground)
+    name: ProfileGround.model_validate(ground)
     for name, ground in json.loads(
-        (DATA / "drawn_line_grounds.json").read_text(encoding="utf-8")
+        (DATA / "drawn_profile_grounds.json").read_text(encoding="utf-8")
     ).items()
 }
 # The side meshes of grounds followed boundary by boundary, then those read as rasters.
@@ -1068,7 +1068,7 @@ def test_a_smooth_boundary_is_followed_within_its_chords(name: str) -> None:
     # most, a quarter of its length L where the interface's bend has a radius of curvature of L / 2.
     case = cases()[name]
     ground = case.ground
-    assert isinstance(ground, LineGround)
+    assert isinstance(ground, ProfileGround)
     nodes = case.mesh.node_positions_m
     edges = np.array(sorted(_edges(case.mesh)))
     along = np.linspace(0.0, 1.0, 40)[:, None, None]
@@ -1241,7 +1241,7 @@ def test_a_mesh_needs_its_grounds_densities() -> None:
 def test_a_runs_mesh_file_reopens_in_gmsh_with_its_nodes_elements_and_views(
     name: str, absorbing_boundary: Literal["c-pml", "stacey"], tmp_path: Path
 ) -> None:
-    # Gmsh's own file: the nodes in the line's coordinates (the shot's position added; y the
+    # Gmsh's own file: the nodes in the profile's coordinates (the shot's position added; y the
     # elevation), the quadrilaterals as the mesh's, each element's values at its center GLL point.
     case = cases()[name]
     mesh = case.mesh
@@ -1387,8 +1387,8 @@ def test_a_rows_mesh_needs_no_gmsh(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(mesh.element_nodes) > 0
 
 
-# A thin soft layer over fast rock (the PACo library's line 26's kind): where the free-form mesh's
-# few small elements under the boundary cut every step of a run.
+# A thin soft layer over fast rock (the PACo library's profile 26's kind): where the free-form
+# mesh's few small elements under the boundary cut every step of a run.
 SHALLOW_ROCK = layered(
     thicknesses_m=(5.5, 1_000.0),
     shear_velocities_m_per_s=(200.0, 1_300.0),

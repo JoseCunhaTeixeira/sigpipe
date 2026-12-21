@@ -1,6 +1,6 @@
 """SPECFEM2D's runs (runs): a run's files from the mesh and the settings, its key, its failures,
 its stop, where it runs (a folder's programs or the image's, a CUDA build's GPU or the CPU) and
-the runs kept, by the release, commit and device that made them; without SPECFEM2D (its
+the runs kept, by the release, commit and device that modeled them; without SPECFEM2D (its
 stand-ins, specfem2d_fakes)."""
 
 import io
@@ -371,11 +371,13 @@ def test_without_a_quality_factor_a_run_is_elastic() -> None:
         _run(quality_factor=None, settings=AXISYMMETRIC.replace(bulk_quality_factor=50.0))
     with pytest.raises(ValueError, match="takes no bulk_quality_factor"):
         runs.check_quality_factor(None, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
-    runs.check_quality_factor(None, PLANE_STRAIN)  # an elastic line without a bulk one
+    runs.check_quality_factor(None, PLANE_STRAIN)  # an elastic profile without a bulk one
     runs.check_quality_factor(30.0, PLANE_STRAIN.replace(bulk_quality_factor=50.0))
 
 
-def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_lines_quality_factor() -> None:
+def test_the_bulk_quality_factor_stands_apart_from_the_shear_one_the_profiles_quality_factor() -> (
+    None
+):
     def quality_factors(run: runs.Run) -> tuple[set[float], set[float]]:
         """The run's Qκ and Qμ at its points."""
         return tuple(set(_model(run, name).ravel().tolist()) for name in ("Qkappa", "Qmu"))  # pyright: ignore[reportReturnType]  # two names, two sets
@@ -717,7 +719,7 @@ def test_a_record_is_the_ground_moving_down_its_run_kept_as_specfem2d_wrote_it(
 def test_each_run_kept_is_counted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mpi: bool
 ) -> None:
-    # With Open MPI, the third run is made on both cores once the first two are.
+    # With Open MPI, the third run is modeled on both cores once the first two are.
     _mpi(tmp_path / "bin", monkeypatch, tmp_path, TESTED | {"mpi": mpi})
 
     def execute(
@@ -748,17 +750,17 @@ def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
     pml = _run(_section(), settings=PLANE_STRAIN)  # on a CUDA build's CPU
     assert (pml.station_count, pml.sample_count) == (stacey.station_count, stacey.sample_count)
 
-    def made(name: str, byte: int, **built: object) -> list[float]:
-        """The runs' first samples, made or read by build `name`, whose solver writes `byte`."""
+    def modeled(name: str, byte: int, **built: object) -> list[float]:
+        """The runs' first samples, modeled or read by build `name`, whose solver writes `byte`."""
         folder = _specfem2d(tmp_path / name / "bin", monkeypatch, {**TESTED, **built})
         executable(folder / "xspecfem2D", _solver(stacey, log, byte))
         return [float(seismograms[0, 0]) for seismograms in runs.simulate([stacey, pml])]
 
-    assert made("first", 0) == [0.0, 0.0]
-    assert made("rebuilt", 0o100) == [0.0, 0.0]  # the same release and commit: read
-    assert made("cuda", 0o100, cuda=True) == [-FILLED, 0.0]  # its GPU runs one, its CPU reads
+    assert modeled("first", 0) == [0.0, 0.0]
+    assert modeled("rebuilt", 0o100) == [0.0, 0.0]  # the same release and commit: read
+    assert modeled("cuda", 0o100, cuda=True) == [-FILLED, 0.0]  # its GPU runs one, its CPU reads
     with pytest.warns(UserWarning, match="untested"):
-        assert made("other_commit", 0o100, commit="0" * 40) == [-FILLED, -FILLED]
+        assert modeled("other_commit", 0o100, commit="0" * 40) == [-FILLED, -FILLED]
     assert len(log.read_text().splitlines()) == 5
     assert {folder.name for folder in (cache_folder / "runs").iterdir()} == {
         f"{programs.SPECFEM2D_VERSION}-{programs.SPECFEM2D_COMMIT}-cpu",
@@ -768,7 +770,7 @@ def test_a_kept_run_is_read_by_a_build_of_its_release_and_commit_on_its_device(
 
 
 @pytest.mark.usefixtures("cache_folder")
-def test_without_specfem2d_no_run_is_made_nor_read(
+def test_without_specfem2d_no_run_is_modeled_nor_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _run()
@@ -960,7 +962,7 @@ def _splitting_mesher(folder: Path, log: Path) -> None:
 
 
 def _split_kept(run: runs.Run, kept_path: Path, stop: threading.Event | None) -> None:
-    """`run` made on two processes by the build found and kept at `kept_path`."""
+    """`run` modeled on two processes by the build found and kept at `kept_path`."""
     runs._keep(run, programs.find_programs(), kept_path, stop, 2)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1024,8 +1026,8 @@ def test_a_split_run_stopping_at_its_start_is_run_again_then_on_one_process(
     kept_path = tmp_path / "kept" / f"{run.key}.npy"
     # a record written before sigpipe's fix: whether the build has it not known
     told = (
-        "SPECFEM2D stopped at its start twice on 2 processes: this run is made on one process. A "
-        "build without sigpipe's fix to its C-PML under attenuation stops so; "
+        "SPECFEM2D stopped at its start twice on 2 processes: this run is modeled on one process. "
+        "A build without sigpipe's fix to its C-PML under attenuation stops so; "
         f"`{programs.INSTALL_COMMAND}` builds it fixed. The last lines of its log:\n"
         "Floating-point exception"
     )
@@ -1051,7 +1053,7 @@ def test_a_fixed_build_stopping_at_its_start_is_told_what_its_log_said(
         + _solver(run, tmp_path / "ran.log"),
     )
     told = (
-        "SPECFEM2D stopped at its start twice on 2 processes: this run is made on one process. "
+        "SPECFEM2D stopped at its start twice on 2 processes: this run is modeled on one process. "
         "The last lines of its log:\nshared memory too small"
     )
 
@@ -1113,7 +1115,7 @@ def test_an_mpi_build_without_mpirun_says_how_to_get_it_back_at_once(
 
 @pytest.mark.usefixtures("cache_folder")
 @pytest.mark.parametrize("call", [runs.simulate, runs.time_runs], ids=["simulate", "time_runs"])
-def test_runs_are_made_on_one_core_at_least(
+def test_runs_are_modeled_on_one_core_at_least(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: Callable[[list[runs.Run], int], object]
 ) -> None:
     _specfem2d(tmp_path / "bin", monkeypatch)
@@ -1311,14 +1313,14 @@ def test_a_trial_runs_a_few_hundred_steps_of_its_run(
     assert tried["NSTEP"] == tried["NTSTEP_BETWEEN_OUTPUT_SEISMOS"] == str(trial_step_count)
     assert tried["NTSTEP_BETWEEN_OUTPUT_INFO"] == str(runs.TRIAL_INFO_STEP_COUNT)
     assert tried["output_wavefield_dumps"] == ".false."
-    (made,) = timed.rounds
-    assert made.step_count == _step_count(run)
+    (timed_round,) = timed.rounds
+    assert timed_round.step_count == _step_count(run)
     assert not any((runs.cache_folder() / "runs").rglob("*.npy"))  # a trial is not kept
 
 
 @pytest.mark.usefixtures("cache_folder")
 @pytest.mark.parametrize("mpi", [False, True], ids=["serial", "mpi"])
-def test_the_making_time_is_its_rounds_as_tried(
+def test_the_modeling_time_is_its_rounds_as_tried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mpi: bool
 ) -> None:
     # Without Open MPI, three runs on two cores are a round of two then one of one; with it, the
@@ -1332,17 +1334,18 @@ def test_the_making_time_is_its_rounds_as_tried(
 
     timed = runs.time_runs(given, 2, lambda done, total: seen.append((done, total)))
 
-    assert [(made.processes, made.round_count) for made in timed.rounds] == [
+    assert [(tried.processes, tried.round_count) for tried in timed.rounds] == [
         ((1, 1), 1),
         ((2,) if mpi else (1,), 1),
     ]
-    for made in timed.rounds:
-        assert abs(made.step_s - CLOCKED_STEP_S) < STEP_MARGIN_S
-        assert made.step_count == _step_count(given[0])
-        assert made.start_s >= 0.0
+    for tried in timed.rounds:
+        assert abs(tried.step_s - CLOCKED_STEP_S) < STEP_MARGIN_S
+        assert tried.step_count == _step_count(given[0])
+        assert tried.start_s >= 0.0
     assert (timed.cores, timed.run_count, timed.kept_count) == (2, 3, 0)
     expected_s = sum(
-        made.round_count * (made.start_s + made.step_count * made.step_s) for made in timed.rounds
+        tried.round_count * (tried.start_s + tried.step_count * tried.step_s)
+        for tried in timed.rounds
     )
     assert abs(timed.duration_s - expected_s) < STEP_MARGIN_S
     assert seen == [(0, 2), (1, 2), (2, 2)]
@@ -1351,7 +1354,7 @@ def test_the_making_time_is_its_rounds_as_tried(
 
 
 @pytest.mark.usefixtures("cache_folder")
-def test_runs_kept_are_left_out_of_the_making_time(
+def test_runs_kept_are_left_out_of_the_modeling_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kept, other = _run(), _run(quality_factor=20.0)
@@ -1368,7 +1371,7 @@ def test_runs_kept_are_left_out_of_the_making_time(
 
 
 @pytest.mark.usefixtures("cache_folder")
-def test_a_line_all_kept_takes_no_trial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_profile_all_kept_takes_no_trial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = _run()
     folder = _specfem2d(tmp_path / "bin", monkeypatch)
     _clocked(folder, tmp_path / "kept.log")
@@ -1525,10 +1528,10 @@ _PADDED_DUMPS_ON_ONE = _PADDED_DUMPS.replace(
 )
 
 
-def test_a_split_run_made_on_one_process_keeps_its_dumps_without_their_padding(
+def test_a_split_run_modeled_on_one_process_keeps_its_dumps_without_their_padding(
     cache_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Stopping at its start twice split, the run is made on one process: its dumps cut as one
+    # Stopping at its start twice split, the run is modeled on one process: its dumps cut as one
     # process's are.
     folder = tmp_path / "bin"
     launched = _mpi(folder, monkeypatch, tmp_path)

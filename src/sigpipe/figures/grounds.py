@@ -1,4 +1,4 @@
-"""Grounds: velocity models and soil columns as profiles with depth, a line's section of any of
+"""Grounds: velocity models and soil columns with depth, a profile's section of any of
 its quantities, and its soil and rock physics grids."""
 
 from collections.abc import Mapping
@@ -30,13 +30,13 @@ from sigpipe.objects.grounds.petro_model import (
     coordination_number_classes,
     soil_name,
 )
-from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid, RockPhysicsQuantity
+from sigpipe.objects.grounds.sections import ProfileSection, RockPhysicsGrid, RockPhysicsQuantity
 from sigpipe.objects.grounds.velocity_model import VelocityModel
 from sigpipe.objects.model import Model
 
 
 class SectionQuantity(Model):
-    """A rock-physics quantity as the line's section draws it: its scale from its grid's SI unit
+    """A rock-physics quantity as the profile's section draws it: its scale from its grid's SI unit
     to the drawn one, its color bar's label and its color map."""
 
     scale: float  # from SI units to the drawn ones
@@ -124,7 +124,7 @@ def plot_rock_physics_grids(grids: Mapping[RockPhysicsQuantity, RockPhysicsGrid]
     )
 
 
-def plot_line_section(section: LineSection) -> Figure:
+def plot_profile_section(section: ProfileSection) -> Figure:
     """`section`'s shear velocities, their uncertainty U and its interfaces stacked (terrain to
     its brown, afmhot_r from 0, Purples on a square-root scale from 0), each veiled below the
     depth the data inform; U or the interfaces left out when none is known."""
@@ -175,7 +175,7 @@ def plot_line_section(section: LineSection) -> Figure:
 
 
 def _bar_column(axes: Axes, petro_model: PetroModel, colors: list[str]) -> None:
-    """Draw one profile as horizontal bands at negative depth (0 at the
+    """Draw one column as horizontal bands at negative depth (0 at the
     surface, more negative going down) -- plain non-inverted axes then
     already put the surface at the top and read out in negative meters,
     with no invert_yaxis() needed."""
@@ -206,18 +206,18 @@ def plot_petro_models(
     petro_models: dict[str, PetroModel] | PetroModel,
 ) -> Figure:
     """
-    Plot one or more named profiles (depth on the y-axis, inverted) side by
+    Plot one or more named soil columns (depth on the y-axis, inverted) side by
     side, each as a soil-type column and a column of its grains' coordination
     numbers (N), with the water table marked on both.
 
-    petro_models maps a label (e.g. "Best", "Median") to the profile to draw
+    petro_models maps a label (e.g. "Best", "Median") to the column to draw
     under that label, or a single PetroModel.
     """
     if isinstance(petro_models, PetroModel):
         petro_models = {"Model": petro_models}
 
     # N is open-ended, not a fixed enum like SoilType, so its color mapping is
-    # built from whatever values are actually present across all profiles being
+    # built from whatever values are actually present across all columns being
     # plotted here (as integers) -- keeps a given N the same color in every
     # column of this figure.
     number_colors = coordination_number_colors(
@@ -309,10 +309,10 @@ def plot_velocity_models(
     show_spread: bool = False,
 ) -> Figure:
     """
-    Plot one or more named Vs profiles (depth on the y-axis, inverted).
+    Plot one or more named Vs columns (depth on the y-axis, inverted).
 
     velocity_models maps a label (e.g. "Best", "Median", "Ensemble") to the
-    profile to draw with that label, or a single VelocityModel; with `show_spread`, each
+    column to draw with that label, or a single VelocityModel; with `show_spread`, each
     one's spread around it where it holds one.
     """
     if isinstance(velocity_models, VelocityModel):

@@ -62,7 +62,7 @@ def kind_title(wave_type: WaveType, velocity_type: VelocityType) -> str:
     return f"{wave_type.capitalize()} waves, {velocity_type} velocities"
 
 
-# Fixed order/colors shared by every soil-type plot (single-profile columns and
+# Fixed order/colors shared by every soil-type plot (single columns and
 # sections alike) so the same soil always reads as the same color everywhere, each told
 # apart from every other: clays red, sands yellow to cream, loams green to ochre, silt
 # lavender. A grid's cell without a soil (NO_SOIL, e.g. above a shallower position's local

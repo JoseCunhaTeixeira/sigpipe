@@ -130,8 +130,8 @@ def test_a_sections_run_is_gridded_as_it_lies_from_its_shot() -> None:
 
 def test_a_shots_waves_are_its_runs_at_its_position_and_time_in_its_record() -> None:
     # The shot at 10 m, 50 ms into its record: its run's waves from it, at their times from the
-    # run's start (the wavelet's onset, its lead before its time zero), moved along the line and in
-    # time; their motion its run's.
+    # run's start (the wavelet's onset, its lead before its time zero), moved along the profile and
+    # in time; their motion its run's.
     run_waves = run_wavefield(
         POINTS_M, _frames(POINTS_M), SURFACE_M, TIMES_S, folded=True, source_type="vertical",
         quantity="velocity",

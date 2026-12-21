@@ -1,10 +1,10 @@
-"""A line's Check: a drawing's grid checked for ground under its surface (grid_check), the line's
-runs meshed as its making meshes them (shots.shot_runs, shots.meshed_runs) and checked against what
-SPECFEM2D's validation held (docs/specfem2d.md: runs_checks), each check naming the shots of the
-runs it fails in, then the making tried on the cores given (runs.time_runs) and told against
-LONG_MAKING_S, with how much faster a run would be meshed the other way (other_meshing_speedup):
-check_shots. And a shot's mesh, the one its run meshes (shot_mesh). The texts say what was found
-in a person's words, what to change left to the program that shows them."""
+"""A profile's Check: a drawing's grid checked for ground under its surface (grid_check), the
+profile's runs meshed as its modeling meshes them (shots.shot_runs, shots.meshed_runs) and checked
+against what SPECFEM2D's validation held (docs/specfem2d.md: runs_checks), each check naming the
+shots of the runs it fails in, then the modeling tried on the cores given (runs.time_runs) and told
+against LONG_MODELING_S, with how much faster a run would be meshed the other way
+(other_meshing_speedup): check_shots. And a shot's mesh, the one its run meshes (shot_mesh). The
+texts say what was found in a person's words, what to change left to the program that shows them."""
 
 import threading
 import time
@@ -22,7 +22,7 @@ from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     MAX_TRIAL_COUNT,
     Frames,
     check_cores,
-    making_time,
+    modeling_time,
     steps_per_sample,
     time_runs,
     time_step_stable,
@@ -34,13 +34,13 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import (
     shot_runs,
 )
 from sigpipe.algorithms.grounds.drawing.picture import empty_cells
-from sigpipe.objects.forward.checks import Check, LineCheck
+from sigpipe.objects.forward.checks import Check, ProfileCheck
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun, RunPlan
 from sigpipe.objects.forward.modeling import (
     PML_ELEMENT_COUNT,
     POINTS_PER_WAVELENGTH,
-    MakingTime,
     Meshing,
+    ModelingTime,
     Specfem2D,
 )
 from sigpipe.objects.forward.wavelet import Wavelet
@@ -55,8 +55,9 @@ ELEMENT_STEP_COSTS_S: dict[Literal["elastic", "viscoelastic"], tuple[float, floa
     "elastic": (0.55e-6, 1.9e-6),
     "viscoelastic": (0.95e-6, 6.0e-6),
 }
-# A making that lasts longer than this on the cores given (s) warns (making_time_check): an hour.
-LONG_MAKING_S = 3_600.0
+# A modeling that lasts longer than this on the cores given (s) warns (modeling_time_check): an
+# hour.
+LONG_MODELING_S = 3_600.0
 # How many times faster the other meshing must run a run to be told (other_meshing_speedup).
 FASTER_MESHING_RATIO = 1.1
 # How far under POINTS_PER_WAVELENGTH a mesh still holds (relative): one made at exactly the
@@ -78,7 +79,7 @@ def shot_mesh(
     settings: Specfem2D,
     shot_index: int,
 ) -> Mesh:
-    """The mesh of the run that makes shot `shot_index` (from 0) of the shots at
+    """The mesh of the run that models shot `shot_index` (from 0) of the shots at
     `source_positions_m` (m along `ground`) and `source_depths_m` (m below its surface there) read
     at `receiver_positions_m` and `receiver_depths_m`, as the runs mesh it (shots.shot_runs: on a
     ground that is one column, one mesh serves all the shots at a depth, as far as the
@@ -127,15 +128,15 @@ def check_shots(
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
-) -> LineCheck:
-    """The Check of the shots shots.synthesize_shots makes of the same arguments: their runs meshed
-    on the `workers` cores as it meshes them (meshed_runs) and checked (runs_checks); where `timed`
-    and the time step holds, the runs prepared as it prepares them (their waves' `frame_count`
-    frames where given), then their making tried (runs.time_runs): its time, the meshing and the
-    preparing its preparing_s, checked (making_time_check) with the other meshing's speedup where
-    it warns. `on_progress(done, total)` told over the meshes (the trials yet to come counted at
-    their most, MAX_TRIAL_COUNT, where timed), then the trials. `stop`, once set, ends it: Stopped.
-    ValueError for fewer than one core, before any meshing."""
+) -> ProfileCheck:
+    """The Check of the shots shots.synthesize_shots models from the same arguments: their runs
+    meshed on the `workers` cores as it meshes them (meshed_runs) and checked (runs_checks); where
+    `timed` and the time step holds, the runs prepared as it prepares them (their waves'
+    `frame_count` frames where given), then their modeling tried (runs.time_runs): its time, the
+    meshing and the preparing its preparing_s, checked (modeling_time_check) with the other
+    meshing's speedup where it warns. `on_progress(done, total)` told over the meshes (the trials
+    yet to come counted at their most, MAX_TRIAL_COUNT, where timed), then the trials. `stop`, once
+    set, ends it: Stopped. ValueError for fewer than one core, before any meshing."""
     check_cores(workers)
     plans, run_rows = shot_runs(
         ground,
@@ -156,8 +157,8 @@ def check_shots(
     meshing_s = time.perf_counter() - started_s
     checks = runs_checks(meshed, wavelet, settings)
     time_step = checks[2]
-    if not timed or time_step.verdict == "fails":  # unstable runs are not made
-        return LineCheck(checks=checks, making_time=None)
+    if not timed or time_step.verdict == "fails":  # unstable runs are not modeled
+        return ProfileCheck(checks=checks, modeling_time=None)
     started_s = time.perf_counter()
     frames = None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity)
     runs = [
@@ -174,22 +175,26 @@ def check_shots(
             on_progress(len(plans) + done, len(plans) + total)
 
     tried = time_runs(runs, workers, trying, stop)
-    making = making_time(tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s)
+    modeling = modeling_time(
+        tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s
+    )
     speedup = (
         other_meshing_speedup(
             plans[0], meshed[0].mesh, wavelet, quality_factor, settings, sampling_frequency_hz
         )
-        if making.duration_s > LONG_MAKING_S
+        if modeling.duration_s > LONG_MODELING_S
         else None
     )
-    return LineCheck(checks=(*checks, making_time_check(making, speedup)), making_time=making)
+    return ProfileCheck(
+        checks=(*checks, modeling_time_check(modeling, speedup)), modeling_time=modeling
+    )
 
 
 def runs_checks(
     meshed: Sequence[MeshedRun], wavelet: Wavelet, settings: Specfem2D
 ) -> tuple[Check, Check, Check, Check]:
-    """The checks of a line's `meshed` runs (meshed_runs') run by `settings`, each naming the shots
-    of the runs it fails in:
+    """The checks of a profile's `meshed` runs (meshed_runs') run by `settings`, each naming the
+    shots of the runs it fails in:
 
     - Mesh resolution: the points per S wavelength at the wavelet's highest frequency, the least
       of the elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·length), its length the
@@ -209,25 +214,25 @@ def runs_checks(
     )
 
 
-def making_time_check(making: MakingTime, speedup: tuple[Meshing, float] | None) -> Check:
-    """The Time to model check of `making` (check_shots'): how long it lasts on its cores, warning
-    past LONG_MAKING_S, with `speedup` (other_meshing_speedup's) where it warns; the runs already
-    made (kept) counted apart."""
-    if making.run_count == 0:
+def modeling_time_check(modeling: ModelingTime, speedup: tuple[Meshing, float] | None) -> Check:
+    """The Time to model check of `modeling` (check_shots'): how long it lasts on its cores, warning
+    past LONG_MODELING_S, with `speedup` (other_meshing_speedup's) where it warns; the runs already
+    modeled (kept) counted apart."""
+    if modeling.run_count == 0:
         return _check("Time to model", "Nothing to run: every shot is already modeled.", ())
-    long = making.duration_s > LONG_MAKING_S
-    cores = "one core" if making.cores == 1 else f"{making.cores} cores"
-    found = f"About {_duration_text(making.duration_s)} on {cores}."
+    long = modeling.duration_s > LONG_MODELING_S
+    cores = "one core" if modeling.cores == 1 else f"{modeling.cores} cores"
+    found = f"About {_duration_text(modeling.duration_s)} on {cores}."
     if long and speedup is not None:
         meshing, ratio = speedup
         found += (
             f" Meshed {_MESHINGS[meshing]}, each run would be about {_figures_text(ratio)} times "
             "faster."
         )
-    if making.kept_count:
+    if modeling.kept_count:
         found += (
-            f" {making.kept_count} of {making.run_count + making.kept_count} runs are already "
-            "modeled, so the time covers only the rest."
+            f" {modeling.kept_count} of {modeling.run_count + modeling.kept_count} runs are "
+            "already modeled, so the time covers only the rest."
         )
     return Check(
         name="Time to model", found=found, verdict="warns" if long else "holds", shot_indices=()
@@ -244,7 +249,7 @@ def other_meshing_speedup(
 ) -> tuple[Meshing, float] | None:
     """How many times faster the run of `plan`, meshed by `settings` as `mesh`, would run meshed
     the other way (Specfem2D.meshing), that meshing named: what a record's sample costs it
-    (run_cost_s over its steps_per_sample), with the line's `quality_factor` (None: elastic) at
+    (run_cost_s over its steps_per_sample), with the profile's `quality_factor` (None: elastic) at
     `sampling_frequency_hz`. None where it is not FASTER_MESHING_RATIO times faster, where that
     meshing cannot mesh the run's ground (or Gmsh is missing), and for an axisymmetric run
     (meshed free-form alone)."""
@@ -418,7 +423,7 @@ def _check(name: str, found: str, failing: tuple[int, ...]) -> Check:
 
 
 def _failing_shots(meshed: Sequence[MeshedRun], fails: Sequence[bool]) -> tuple[int, ...]:
-    """The shots the runs of `meshed` that `fails` make, in order."""
+    """The shots the runs of `meshed` that `fails` model, in order."""
     return tuple(
         sorted(
             shot
@@ -466,7 +471,7 @@ def _pml_thickness_m(mesh: Mesh) -> tuple[float, float]:
 
 
 def _duration_text(duration_s: float) -> str:
-    """`duration_s` as a person reads a making's length: in s under 90 s, min under 90 min, h
+    """`duration_s` as a person reads a modeling's length: in s under 90 s, min under 90 min, h
     under 48 h, else days (_figures_text)."""
     value, unit = (
         (duration_s, "s")

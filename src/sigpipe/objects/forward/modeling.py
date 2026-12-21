@@ -20,7 +20,7 @@ TIME_DERIVATIVE_ORDERS: dict[MotionQuantity, int] = {
     "velocity": 1,
     "acceleration": 2,
 }
-# A shot's source: a vertical force, a horizontal one (along the line) or an explosion.
+# A shot's source: a vertical force, a horizontal one (along the profile) or an explosion.
 type SourceType = Literal["vertical", "horizontal", "explosion"]
 # The signs (vertical, horizontal) of the motion across a shot of each SourceType from its mirror's,
 # on a ground the same all along: a vertical force's or an explosion's waves keep their vertical
@@ -53,21 +53,21 @@ type Meshing = Literal["free", "rows"]
 
 
 class Specfem2D(Model):
-    """SPECFEM2D's settings for a line's full-wave shots (algorithms.forward.waveform.fullwave):
+    """SPECFEM2D's settings for a profile's full-wave shots (algorithms.forward.waveform.fullwave):
 
     - geometry, required: plane strain (each shot's section meshed whole, a line source across it:
       a force per metre, its records a line source's), or axisymmetric (a ground the same all
       along, meshed once and spun round the shot, a point source on the axis: exact for flat
-      layers; a ground that changes along the line is refused, it is run in plane strain);
+      layers; a ground that changes along the profile is refused, it is run in plane strain);
     - source_type, required: a vertical force at the shot, or in plane strain a horizontal one or
       an explosion;
     - absorbing_boundary: the sides and bottom absorbing by C-PML, a layer past them, or in plane
       strain by Stacey's condition on them, or free ("none": no condition, the waves reflecting off
       the domain's sides and bottom); without C-PML, the domain ends where its layer would begin;
-    - bulk_quality_factor, standard_linear_solid_count: how the line's attenuation is made, by
+    - bulk_quality_factor, standard_linear_solid_count: how the profile's attenuation is modeled, by
       standard_linear_solid_count standard linear solids (1 to 5), the bulk quality factor
-      bulk_quality_factor (None: the line's too). The line's quality factor, the shear one of
-      every layer, is the line's (a line without one is elastic, and takes no bulk one);
+      bulk_quality_factor (None: the profile's too). The profile's quality factor, the shear one of
+      every layer, is the profile's (a profile without one is elastic, and takes no bulk one);
     - points_per_wavelength: the element size, these GLL points for each S wavelength at the
       wavelet's top frequency;
     - meshing: how the mesh follows the ground's boundaries: free-form (Gmsh's quadrilaterals, any
@@ -160,7 +160,7 @@ class Programs(Model):
     sigpipe's fix to SPECFEM2D's C-PML under attenuation (`cpml_attenuation_fix`, as its install
     record or its image's labels say: None where not known, as of a record or an image made before
     the fix, or a build of one's own), and the build's name, under which the runs keep what it
-    makes (`build_name`: its release and commit, as v8.1.0-dc4b653…, where both are known, so that
+    models (`build_name`: its release and commit, as v8.1.0-dc4b653…, where both are known, so that
     a rebuild of a release keeps its runs; else sha256- and its programs' checksum or its image's
     ID)."""
 
@@ -209,12 +209,12 @@ class Programs(Model):
         ]  # fmt: skip
 
 
-class MakingRound(Model):
-    """A round of a line's making as tried (runs.time_runs): the processes of each of the runs it
-    makes together (`processes`: one each in a round of runs a core each), how many such rounds the
-    making holds (`round_count`), a run's start (`start_s`: its mesher, its solver's preparing,
-    from its launch to its first step) and a time step (`step_s`, the round's runs made at once),
-    and a run's steps (`step_count`)."""
+class ModelingRound(Model):
+    """A round of a profile's modeling as tried (runs.time_runs): the processes of each of the runs
+    it models together (`processes`: one each in a round of runs a core each), how many such rounds
+    the modeling holds (`round_count`), a run's start (`start_s`: its mesher, its solver's
+    preparing, from its launch to its first step) and a time step (`step_s`, the round's runs
+    modeled at once), and a run's steps (`step_count`)."""
 
     processes: tuple[int, ...] = Field(min_length=1)
     round_count: int = Field(ge=1)
@@ -223,16 +223,16 @@ class MakingRound(Model):
     step_count: int = Field(ge=1)
 
 
-class MakingTime(Model):
-    """How long a line's making takes on its `cores` (runs.time_runs, checks.check_shots): its runs
-    to make (`run_count`) and read from the cache (`kept_count`), the time meshing them and
+class ModelingTime(Model):
+    """How long a profile's modeling takes on its `cores` (runs.time_runs, checks.check_shots): its
+    runs to model (`run_count`) and read from the cache (`kept_count`), the time meshing them and
     writing their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole
     (`duration_s`: the preparing, then each round's runs, their start and steps, round after
-    round; runs.making_time's)."""
+    round; runs.modeling_time's)."""
 
     cores: int = Field(ge=1)
     run_count: int = Field(ge=0)
     kept_count: int = Field(ge=0)
     preparing_s: NonNegative
-    rounds: tuple[MakingRound, ...]
+    rounds: tuple[ModelingRound, ...]
     duration_s: NonNegative

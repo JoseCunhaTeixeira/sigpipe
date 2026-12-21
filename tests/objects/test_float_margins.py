@@ -95,7 +95,7 @@ def test_records_share_their_receivers_to_rounding(tmp_path: Path) -> None:
     rounded = tuple(receiver.replace(x_m=receiver.x_m + ROUNDED - 0.3) for receiver in _receivers())
 
     write_profile(
-        tmp_path / "line", {"1.mseed": shot(0.0, _receivers()), "2.mseed": shot(5.0, rounded)}
+        tmp_path / "profile", {"1.mseed": shot(0.0, _receivers()), "2.mseed": shot(5.0, rounded)}
     )
 
-    assert (tmp_path / "line" / "2.mseed").is_file()
+    assert (tmp_path / "profile" / "2.mseed").is_file()

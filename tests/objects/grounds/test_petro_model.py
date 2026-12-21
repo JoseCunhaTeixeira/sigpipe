@@ -1,5 +1,5 @@
 """The petrophysical ground: a soil (Soil), a column of soil layers over the elastic column under
-it (PetroModel), columns along a line and their grid (PetroSection, PetroGrid), and the rock
+it (PetroModel), columns along a profile and their grid (PetroSection, PetroGrid), and the rock
 physics' constants (RockPhysics, in SI units); each saved as its file and loaded as it was."""
 
 import json
@@ -42,8 +42,8 @@ def column_at(x: float, z: float = 10.0) -> PetroModel:
 
 
 def _clay(**columns: object) -> PetroModel:
-    """A column of 1 m of clay at the line's start, its N 9, 0.3 of its contacts not slipping, its
-    water table 1 m down: `columns` in place of any of these."""
+    """A column of 1 m of clay at the profile's start, its N 9, 0.3 of its contacts not slipping,
+    its water table 1 m down: `columns` in place of any of these."""
     return PetroModel.model_validate(
         {
             "thicknesses_m": [1],

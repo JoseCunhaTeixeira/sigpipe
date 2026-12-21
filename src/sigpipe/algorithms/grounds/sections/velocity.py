@@ -1,8 +1,8 @@
-"""The line's velocity section from its windows' inversions: their models along the line on a grid
-(`velocity_grid`), smoothed along the line or not, with the depth the data inform
+"""The profile's velocity section from its windows' inversions: their models along the profile on a
+grid (`velocity_grid`), smoothed along the profile or not, with the depth the data inform
 (`informed_elevations_m`), the fraction of the kept models with an interface
 (`interface_fraction_grid`) and their uncertainty (`shear_velocity_uncertainty_grid`) on it, and
-each window's column (`section_window`), all gathered by `line_section`. The default view is the
+each window's column (`section_window`), all gathered by `profile_section`. The default view is the
 median of the ensemble (DEFAULT_MODEL)."""
 
 import math
@@ -17,7 +17,7 @@ from sigpipe.algorithms.grounds.sections.smoothing import (
     smoothed_positions,
 )
 from sigpipe.objects.grounds.ground import Ground
-from sigpipe.objects.grounds.sections import AlongLine, LineSection, SectionWindow
+from sigpipe.objects.grounds.sections import AlongProfile, ProfileSection, SectionWindow
 from sigpipe.objects.grounds.velocity_model import (
     BOUNDARY_TOLERANCE_M,
     CELL_TOLERANCE_M,
@@ -57,8 +57,8 @@ def velocity_grid(
 
     Unsmoothed: one column per window, at its middle.
 
-    Smoothed along the line (`smoothed`, `max_position_count` columns at most: smoothed_positions):
-    over SMOOTHED_FRACTION of a window's length,
+    Smoothed along the profile (`smoothed`, `max_position_count` columns at most:
+    smoothed_positions): over SMOOTHED_FRACTION of a window's length,
     `window_length_m` (by default STEPS_PER_WINDOW of the windows' median step), the depths the
     models reach too; the ground straight from a window's middle to the next.
     """
@@ -168,7 +168,7 @@ def uniform_density(grid: VelocityGrid, density_kg_per_m3: float) -> VelocityGri
 
 def ground_corners(grid: VelocityGrid) -> tuple[tuple[float, float], ...]:
     """`grid`'s ground, read straight between its columns (as VelocityGrid.column reads it), as its
-    corners alone: each column's position and ground elevation (m), in order along the line, but
+    corners alone: each column's position and ground elevation (m), in order along the profile, but
     those on the straight line between the corners on either side (within BOUNDARY_TOLERANCE_M):
     the same ground, a point where it bends (each a point a mesh along it keeps)."""
     order = np.argsort(grid.positions_m)
@@ -202,7 +202,7 @@ def rows_with_data(values: np.ndarray) -> slice:
     return slice(int(filled[0]), int(filled[-1]) + 1) if filled.size else slice(None)
 
 
-def along_line(
+def along_profile(
     window_positions_m: np.ndarray,
     ground_elevations_m: np.ndarray,
     max_depths_m: np.ndarray,
@@ -210,9 +210,9 @@ def along_line(
     window_length_m: float | None = None,
     at_least: int = 0,
     max_position_count: int | None = None,
-) -> AlongLine:
+) -> AlongProfile:
     """The columns of windows at `window_positions_m` (their grounds at `ground_elevations_m`,
-    reaching `max_depths_m` m down) smoothed along the line as `velocity_grid` smooths them:
+    reaching `max_depths_m` m down) smoothed along the profile as `velocity_grid` smooths them:
     `smoothed_positions` (`at_least` of them, `max_position_count` at most), the ground straight
     from a window's middle to the
     next, the depths reached smoothed; over `window_length_m`, by default `default_window`."""
@@ -225,7 +225,7 @@ def along_line(
     empty = (cell_elevations_m > column_ground_elevations_m[:, None] + CELL_TOLERANCE_M) | (
         cell_elevations_m < column_floor_elevations_m[:, None] - CELL_TOLERANCE_M
     )
-    return AlongLine(
+    return AlongProfile(
         positions_m=positions_m,
         ground_elevations_m=column_ground_elevations_m,
         floor_elevations_m=column_floor_elevations_m,
@@ -242,7 +242,7 @@ def informed_elevations(
 ) -> np.ndarray:
     """Per column of `grid` (`velocity_grid`'s, of the same windows): the elevation down to which
     the data inform the section, from each window's middle, ground elevation and depth informed
-    (m; None: not known), NaN where not known. Smoothed along the line as the grid's shear
+    (m; None: not known), NaN where not known. Smoothed along the profile as the grid's shear
     velocities when `lateral_smoothing`: the depths, so that no elevation rises above its ground;
     a column nearest a window without one left without."""
     window_positions_m = np.array([position for position, _, _ in windows])
@@ -269,7 +269,7 @@ def interface_fraction_grid(
     """On `grid` (`velocity_grid`'s, of the same windows): the fraction of the kept models with an
     interface at each cell, from each window's middle, ground elevation and fractions per
     INTERFACE_DEPTH_STEP_M from its ground down (None: not known); NaN where not known, and outside
-    the grid's columns (above their ground, below their floor). Smoothed along the line as the
+    the grid's columns (above their ground, below their floor). Smoothed along the profile as the
     grid's shear velocities when `lateral_smoothing`; a column nearest a window without fractions
     left without."""
     window_positions_m = np.array([position for position, _, _ in windows])
@@ -304,7 +304,7 @@ def shear_velocity_uncertainty_grid(
     """On `grid` (`velocity_grid`'s, of the same windows): the kept models' relative uncertainty
     of their shear velocities, U(z) = (P90 - P10) / (2 P50) (what the depth informed is read
     from), from each window's middle, ground elevation and spread (None: not known); NaN where
-    not known, and outside the grid's columns. Smoothed along the line as the grid's shear
+    not known, and outside the grid's columns. Smoothed along the profile as the grid's shear
     velocities when `lateral_smoothing`; a column nearest a window without a spread left
     without."""
     window_positions_m = np.array([position for position, _, _ in windows])
@@ -360,7 +360,7 @@ def section_window(
     )
 
 
-def line_section(
+def profile_section(
     results: Sequence[InversionResult],
     measures: Sequence[InversionMeasures | None],
     model: ModelName = DEFAULT_MODEL,
@@ -369,10 +369,10 @@ def line_section(
     elevation_count: int | None = None,
     max_position_count: int | None = None,
     compressional_velocities: bool = False,
-) -> LineSection | None:
-    """The section of the model `model` of `results`, the inversions of a line's windows, on a
+) -> ProfileSection | None:
+    """The section of the model `model` of `results`, the inversions of a profile's windows, on a
     grid, and each window's column (section_window, with its `measures`: one a result, None
-    where its report holds none); None with fewer than two windows. Smoothed along the line
+    where its report holds none); None with fewer than two windows. Smoothed along the profile
     (`lateral_smoothing`) over a fraction of a window's length `window_length_m` (what a window's
     model describes); each column down to its models' depth, no half-space carried further; on
     about `elevation_count` elevations and `max_position_count` columns at most (velocity_grid's
@@ -408,7 +408,7 @@ def line_section(
     fractions = [
         (one.position_m, one.ground_elevation_m, one.interface_fractions) for one in windows
     ]
-    return LineSection(
+    return ProfileSection(
         grid=grid,
         windows=tuple(windows),
         informed_elevations_m=informed_elevations(
@@ -426,7 +426,7 @@ def line_section(
 def ground_grid(
     ground: Ground, positions_m: np.ndarray, depth_step_m: float, max_depth_m: float
 ) -> VelocityGrid:
-    """`ground` on a grid: the columns under `positions_m` (m along the line), each sampled every
+    """`ground` on a grid: the columns under `positions_m` (m along the profile), each sampled every
     `depth_step_m` m from elevation 0 to just above `max_depth_m` (m), as sigpipe samples a column
     (a sample on an interface takes the layer under it, so that a sample holds the cell below it;
     NaN above its surface), with their compressional velocities, and their densities and spreads

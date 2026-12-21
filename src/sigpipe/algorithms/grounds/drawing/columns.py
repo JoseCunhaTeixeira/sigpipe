@@ -15,8 +15,8 @@ layers (VelocityModel), and the soils' values at any point.
   soils stays dry, the table setting how wet the soils over it are); through sigpipe's rock
   physics (rock_physics: van Genuchten's saturation, Hertz-Mindlin's frame, Biot-Gassmann's
   velocities) sampled every SOIL_DEPTH_STEP_M, the water table's depth under the surface there. A
-  soil's stretch is cut every sample step down (interfaces.sample_step_m), each cut the profile at
-  its middle; a soil half-space ends in a layer 0 thick, the profile at the model's bottom.
+  soil's stretch is cut every sample step down (interfaces.sample_step_m), each cut its rock physics
+  at its middle; a soil half-space ends in a layer 0 thick, its rock physics at the model's bottom.
 - The columns stand SOIL_COLUMNS_PER_CELL to a cell across, from the span's start to its end: a
   soil's value at a point is its nearest column's, or the nearest's within two columns that holds
   a soil."""
@@ -82,7 +82,7 @@ def _alike(first: object, second: object) -> bool:
 
 
 def column_positions_m(drawing: Drawing) -> np.ndarray:
-    """Where the drawing's columns stand (m along the line): from the span's start, a cell's
+    """Where the drawing's columns stand (m along the profile): from the span's start, a cell's
     1 / SOIL_COLUMNS_PER_CELL apart, and at its end."""
     (start_m, end_m), step_m = drawing.span_m, drawing.cell_m[0] / SOIL_COLUMNS_PER_CELL
     positions_m = start_m + step_m * np.arange(int(steps_at(end_m - start_m, step_m)) + 1)
@@ -94,9 +94,10 @@ def column_positions_m(drawing: Drawing) -> np.ndarray:
 def drawn_columns(
     drawing: Drawing, positions_m: np.ndarray, backgrounds: Sequence[VelocityModel | None]
 ) -> tuple[VelocityModel, ...]:
-    """The columns of `drawing` under `positions_m` (m along the line), each exact (the module says
-    how) and standing on the surface there, all read at once; `backgrounds` holds the background's
-    column at each (None: the drawing has none). ValueError for a background without densities."""
+    """The columns of `drawing` under `positions_m` (m along the profile), each exact (the module
+    says how) and standing on the surface there, all read at once; `backgrounds` holds the
+    background's column at each (None: the drawing has none). ValueError for a background without
+    densities."""
     at_m = np.clip(positions_m, *drawing.span_m)
     surfaces_m, tables_m = surface_depths_m(drawing, at_m), _table_depths_m(drawing, at_m)
     return tuple(
@@ -111,7 +112,7 @@ def drawn_columns(
 def drawn_column(
     drawing: Drawing, position_m: float, background: VelocityModel | None
 ) -> VelocityModel:
-    """The column of `drawing` under `position_m` (m along the line): drawn_columns' for one, its
+    """The column of `drawing` under `position_m` (m along the profile): drawn_columns' for one, its
     background's column there `background`."""
     (column,) = drawn_columns(drawing, np.array([position_m]), [background])
     return column
@@ -132,8 +133,8 @@ def water_table_needed(drawing: Drawing) -> str | None:
 
 
 def _table_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
-    """The water table's depth (m down) at `positions_m` (m along the line): NaN where the drawing
-    has none."""
+    """The water table's depth (m down) at `positions_m` (m along the profile): NaN where the
+    drawing has none."""
     if drawing.water_table is None:
         return np.full(positions_m.shape, np.nan)
     return drawn_depths_m(drawing.water_table, positions_m)
@@ -149,10 +150,10 @@ def _column(
     table_m: float,
     background: VelocityModel | None,
 ) -> VelocityModel:
-    """The column of `drawing` under `position_m` (m along the line; `at_m`, within the span),
+    """The column of `drawing` under `position_m` (m along the profile; `at_m`, within the span),
     whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table `table_m`
     (m down) there: drawn_columns'."""
-    profile = _soil_profile(drawing, tops_m, owners, at_m, surface_m, table_m)
+    soil_column = _soil_column(drawing, tops_m, owners, at_m, surface_m, table_m)
     materials = owner_materials(drawing)
     bottoms_m = np.append(tops_m[1:], np.inf)
     layers: list[np.ndarray] = []  # each (4, its layers): thicknesses, Vs, Vp, densities
@@ -164,8 +165,8 @@ def _column(
             continue
         match materials[owner]:
             case Soil():
-                assert profile is not None  # a column holding a soil has one
-                layers.append(_soil_layers(drawing, profile, top_m, bottom_m, surface_m))
+                assert soil_column is not None  # a column holding a soil has one
+                layers.append(_soil_layers(drawing, soil_column, top_m, bottom_m, surface_m))
             case Elastic() as elastic:
                 last = np.isinf(bottom_m)
                 thickness_m = max(drawing.depth_m - top_m, 0.0) if last else bottom_m - top_m
@@ -190,8 +191,8 @@ def _column(
 
 def soil_values(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
     """The soils' shear and compressional velocities (m/s) and densities (kg/m³) at the points at
-    `positions_m` (m along the line) and `depths_m` (m down): (3, points), each its nearest
-    column's soil profile at its depth (or the nearest's within two columns whose column holds a
+    `positions_m` (m along the profile) and `depths_m` (m down): (3, points), each its nearest
+    column's soil values at its depth (or the nearest's within two columns whose column holds a
     soil); NaN where none does. ValueError while the drawing has no water table
     (water_table_needed)."""
     positions_m, depths_m = np.asarray(positions_m, float), np.asarray(depths_m, float)
@@ -210,21 +211,21 @@ def soil_values(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray)
         tables_m = _table_depths_m(drawing, columns_m[used])
         for column, (tops_m, owners) in enumerate(_stretches(drawing, columns_m[used])):
             surface_m = float(surfaces_m[column])
-            profile = _soil_profile(drawing, tops_m, owners, float(columns_m[used[column]]),
+            soil_column = _soil_column(drawing, tops_m, owners, float(columns_m[used[column]]),
                                     surface_m, float(tables_m[column]))  # fmt: skip
-            if profile is None:
+            if soil_column is None:
                 continue
             these = missing[column_of.ravel() == column]
-            profile_depths_m, values = profile
+            column_depths_m, values = soil_column
             for row in range(3):
                 found[row, these] = np.interp(
-                    depths_m[these] - surface_m, profile_depths_m, values[row]
+                    depths_m[these] - surface_m, column_depths_m, values[row]
                 )
     return found
 
 
 def _stretches(drawing: Drawing, positions_m: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Down each column at `positions_m` (m along the line, in the span), from its surface: the
+    """Down each column at `positions_m` (m along the profile, in the span), from its surface: the
     tops (m down) of its stretches, the last without end, and each one's owner (a shape's index,
     the number of shapes plus a layer's, BACKGROUND): the module says how."""
     shape_count = len(drawing.shapes)
@@ -294,31 +295,31 @@ def _background_layers(
 
 def _soil_layers(
     drawing: Drawing,
-    profile: tuple[np.ndarray, np.ndarray],
+    soil_column: tuple[np.ndarray, np.ndarray],
     top_m: float,
     bottom_m: float,
     surface_m: float,
 ) -> np.ndarray:
     """A soil's stretch from `top_m` to `bottom_m` (m down; inf: the half-space) cut every sample
-    step, each cut `profile` (its depths under the surface `surface_m`, its values) at its middle,
-    and the half-space's last layer 0 thick, the profile at the model's bottom: (4, layers) as
-    _background_layers'."""
+    step, each cut `soil_column` (its depths under the surface `surface_m`, its values) at its
+    middle, and the half-space's last layer 0 thick, its values at the model's bottom: (4, layers)
+    as _background_layers'."""
     end_m = min(bottom_m, drawing.depth_m)
     count = cell_count(end_m - top_m, sample_step_m(drawing)) if end_m - top_m > POSITION_MARGIN_M else 0  # fmt: skip
     thicknesses_m = np.full(count, (end_m - top_m) / max(count, 1))
     middles_m = top_m + thicknesses_m * (np.arange(count) + 0.5)
     if np.isinf(bottom_m):
         thicknesses_m, middles_m = np.append(thicknesses_m, 0.0), np.append(middles_m, drawing.depth_m)  # fmt: skip
-    profile_depths_m, values = profile
+    column_depths_m, values = soil_column
     return np.vstack(
         [
             thicknesses_m,
-            *(np.interp(middles_m - surface_m, profile_depths_m, row) for row in values),
+            *(np.interp(middles_m - surface_m, column_depths_m, row) for row in values),
         ]
     )
 
 
-def _soil_profile(
+def _soil_column(
     drawing: Drawing,
     tops_m: np.ndarray,
     owners: np.ndarray,
@@ -326,9 +327,9 @@ def _soil_profile(
     surface_m: float,
     table_m: float,
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """The rock physics of the soils of the column at `position_m` (m along the line, in the span)
-    whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table `table_m`
-    (m down) (the module says how): its depths (m under the surface) and its shear and
+    """The rock physics of the soils of the column at `position_m` (m along the profile, in the
+    span) whose stretches are `tops_m`, `owners`, its surface `surface_m` and the water table
+    `table_m` (m down) (the module says how): its depths (m under the surface) and its shear and
     compressional velocities and density (3, depths); None where no soil is in it. ValueError where
     anything elastic lies over a soil, or the drawing has no water table (water_table_needed)."""
     soils_by_owner = {
@@ -363,7 +364,7 @@ def _soil_profile(
     under_m = table_m - surface_m  # the table's depth under the surface
     if under_m > sum(thicknesses_m):  # carried down past the table
         thicknesses_m[-1] += under_m - sum(thicknesses_m) + drawing.cell_m[1]
-    return _profile(tuple(stack), tuple(thicknesses_m), under_m)
+    return _stack_rock_physics(tuple(stack), tuple(thicknesses_m), under_m)
 
 
 def _named(drawing: Drawing, owner: int) -> str:
@@ -375,14 +376,14 @@ def _named(drawing: Drawing, owner: int) -> str:
 
 
 @lru_cache(maxsize=4_096)
-def _profile(
+def _stack_rock_physics(
     soils: tuple[Soil, ...], thicknesses_m: tuple[float, ...], water_table_depth_m: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The rock physics' profile of a column of `soils` `thicknesses_m` thick from its surface
+    """The rock physics of a column of `soils` `thicknesses_m` thick from its surface
     down, its water table `water_table_depth_m` under it: its depths (m) and its shear and
     compressional velocities (m/s) and density (kg/m³) there (3, depths)."""
     column = PetroModel(
-        # Its profile the same wherever it stands: at the origin, its surface at elevation 0.
+        # Its rock physics the same wherever it stands: at the origin, its surface at elevation 0.
         position=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
         thicknesses_m=np.array(thicknesses_m),
         soils=tuple(soil.soil for soil in soils),
@@ -390,11 +391,11 @@ def _profile(
         non_slipping_fractions=np.array([soil.non_slipping_fraction for soil in soils]),
         water_table_depth_m=water_table_depth_m,
     )
-    profile = rock_physics(column, depth_step_m=SOIL_DEPTH_STEP_M)
-    return profile.depths_m, np.stack(
+    physics = rock_physics(column, depth_step_m=SOIL_DEPTH_STEP_M)
+    return physics.depths_m, np.stack(
         (
-            profile.shear_velocities_m_per_s,
-            profile.compressional_velocities_m_per_s,
-            profile.bulk_densities_kg_per_m3,
+            physics.shear_velocities_m_per_s,
+            physics.compressional_velocities_m_per_s,
+            physics.bulk_densities_kg_per_m3,
         )
     )

@@ -1,4 +1,4 @@
-"""The petrophysical inversion of a line's windows and its sections, on three windows whose
+"""The petrophysical inversion of a profile's windows and its sections, on three windows whose
 picked fundamental mode lies in the bundled Silex model's range, each window kept only of the
 curve it holds then. Needs the silex extra."""
 
@@ -25,15 +25,15 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
 )
 from sigpipe.algorithms.inversion.dispersion.petro.silex import inversion_silex
 from sigpipe.algorithms.measures.soil import measure_petro, measure_soil
-from sigpipe.applications.line.manifest import PetroOutcome
-from sigpipe.applications.line.petro import (
+from sigpipe.applications.profile.manifest import PetroOutcome
+from sigpipe.applications.profile.petro import (
     COMPARISON_STEM,
     MODEL_FILE,
     ROCK_PHYSICS_FIGURE,
     SECTION_FIGURE,
     WINDOW_FIGURE,
     comparison_grids,
-    invert_line_petro,
+    invert_profile_petro,
     invert_window_petro,
     load_modeled_curve,
     load_petro_model,
@@ -46,7 +46,7 @@ from sigpipe.applications.line.petro import (
     save_petro_figures,
     save_soil_report,
 )
-from sigpipe.applications.line.picking import CURVES_FILE, load_mode_0, save_pick
+from sigpipe.applications.profile.picking import CURVES_FILE, load_mode_0, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import (
@@ -195,7 +195,7 @@ def test_a_window_holds_its_model_curve_and_rock_physics(run: tuple[Path, list[s
     assert (folder / WINDOW_FIGURE).stat().st_size > 10_000
 
 
-def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
+def test_the_profile_gives_every_section(run: tuple[Path, list[str]]) -> None:
     run_folder, units = run
 
     section = petro_models(run_folder, units)
@@ -204,7 +204,7 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
     assert grid.positions_m.tolist() == [6.0, 8.0, 10.0]
     assert grid.coordination_numbers.shape == (3, grid.elevations_m.size)
     assert grid.elevations_m.size <= 200
-    # Smoothed along the line: more columns, from the first window's middle to the last's.
+    # Smoothed along the profile: more columns, from the first window's middle to the last's.
     smooth = petro_grid(section, lateral_smoothing=True, window_length_m=12.0)
     assert smooth.positions_m[0] == 6.0 and smooth.positions_m[-1] == 10.0
     assert len(smooth.soil_names) == smooth.positions_m.size > 3
@@ -228,7 +228,7 @@ def test_the_line_gives_every_section(run: tuple[Path, list[str]]) -> None:
             smooth_rock.elevations_m.size,
         )
         assert np.isfinite(smooth_rock.values[:, -1]).any()
-    # The line's figures, from its sections: smoothed along the line too, as Visualization's
+    # The profile's figures, from its sections: smoothed along the profile too, as Visualization's
     # switch shows them; every quantity in one figure.
     save_petro_figures(run_folder, petro_sections(run_folder))
     assert all(
@@ -375,15 +375,15 @@ def test_a_model_that_is_refused_inverts_nothing(site_model: Path, tmp_path: Pat
 
     with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
         invert_window_petro(tmp_path / units[0], site_model)
-    # A line is refused whole, before a window works: not each window the same way.
+    # A profile is refused whole, before a window works: not each window the same way.
     with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
-        invert_line_petro(tmp_path, units, site_model, workers=2)
+        invert_profile_petro(tmp_path, units, site_model, workers=2)
 
     assert all(load_petro_model(tmp_path / unit) is None for unit in units)
 
 
 @pytest.mark.parametrize("missing", ["keras", "torch"])
-def test_a_line_is_refused_whole_where_the_silex_extra_is_missing(
+def test_a_profile_is_refused_whole_where_the_silex_extra_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
     units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
@@ -397,12 +397,12 @@ def test_a_line_is_refused_whole_where_the_silex_extra_is_missing(
     )
 
     with pytest.raises(ModuleNotFoundError, match=f"Silex needs {missing}, which is not installed"):
-        invert_line_petro(tmp_path, units, MODEL_DIR, workers=2)
+        invert_profile_petro(tmp_path, units, MODEL_DIR, workers=2)
 
     assert all(load_petro_model(tmp_path / unit) is None for unit in units)
 
 
-def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
+def test_a_profile_is_inverted_window_by_window(tmp_path: Path) -> None:
     units = [_window(tmp_path, x, 10.0) for x in (6.0, 8.0)]
     # Its curve ends at 35 Hz, short of the model's range: this window fails alone.
     units.append(
@@ -410,7 +410,7 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     )
     progress: list[tuple[int, int]] = []
 
-    outcomes = invert_line_petro(
+    outcomes = invert_profile_petro(
         tmp_path,
         units,
         MODEL_DIR,
@@ -424,7 +424,7 @@ def test_a_line_is_inverted_window_by_window(tmp_path: Path) -> None:
     assert failed.error_type == "ValueError" and failed.refused
     assert (failed.message or "").startswith("Outside Silex model ")
     assert progress == [(1, 3), (2, 3), (3, 3)]
-    # The line's sections and comparison of the two windows inverted; the window that failed
+    # The profile's sections and comparison of the two windows inverted; the window that failed
     # said outside the model's range with the others' coverage.
     comparison = petro_comparison(tmp_path, check_silex_model(MODEL_DIR))
     save_petro_figures(tmp_path, petro_sections(tmp_path))
@@ -446,7 +446,7 @@ def test_a_window_whose_curve_changed_while_it_was_inverted_keeps_what_it_had(
 
     def repick(_done: int, _total: int, outcome: PetroOutcome) -> None:
         # As the first window ends, the other's curve picked again, 5 m/s faster (as a page
-        # that lets a pick in while the line is inverted).
+        # that lets a pick in while the profile is inverted).
         if not repicked:
             (other,) = set(units) - {outcome.unit}
             curve = load_mode_0(tmp_path / other)
@@ -454,7 +454,7 @@ def test_a_window_whose_curve_changed_while_it_was_inverted_keeps_what_it_had(
             DispersionCurves(curves=(faster,)).save(tmp_path / other / CURVES_FILE)
             repicked.append(other)
 
-    outcomes = invert_line_petro(tmp_path, units, MODEL_DIR, workers=1, on_window=repick)
+    outcomes = invert_profile_petro(tmp_path, units, MODEL_DIR, workers=1, on_window=repick)
 
     (changed,) = repicked
     by_unit = {outcome.unit: outcome for outcome in outcomes}
@@ -478,7 +478,7 @@ def _measured(folder: Path, depths_m: Sequence[float] = ()) -> PetroMeasures:
     return measure_petro(column, picked, modeled, rock_physics, card, SoilLimits(), depths_m)
 
 
-def test_a_line_given_relative_folders_is_inverted_with_its_silex_model(
+def test_a_profile_given_relative_folders_is_inverted_with_its_silex_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Its workers start in the run's folder (start_worker): the run's and the model's folders
@@ -486,7 +486,7 @@ def test_a_line_given_relative_folders_is_inverted_with_its_silex_model(
     units = [_window(tmp_path / "run", 6.0, 10.0)]
     monkeypatch.chdir(tmp_path)
 
-    (outcome,) = invert_line_petro(
+    (outcome,) = invert_profile_petro(
         Path("run"), units, Path(os.path.relpath(MODEL_DIR, tmp_path)), workers=1
     )
 

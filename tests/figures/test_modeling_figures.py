@@ -1,4 +1,4 @@
-"""What a display draws of a line's modeling: a run's mesh along the line (plot_run_mesh)."""
+"""What a display draws of a profile's modeling: a run's mesh along the profile (plot_run_mesh)."""
 
 from pathlib import Path
 from typing import Literal
@@ -48,7 +48,7 @@ def _run_mesh(absorbing_boundary: Literal["c-pml", "stacey", "none"]) -> MeshedR
 
 
 @pytest.mark.parametrize("absorbing_boundary", ["c-pml", "stacey", "none"])
-def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
+def test_a_runs_mesh_is_drawn_along_the_profile_and_saved_as_a_png(
     absorbing_boundary: Literal["c-pml", "stacey", "none"], tmp_path: Path
 ) -> None:
     figure = plot_run_mesh(_run_mesh(absorbing_boundary))
@@ -59,7 +59,7 @@ def test_a_runs_mesh_is_drawn_along_the_line_and_saved_as_a_png(
     plt.close(figure)
 
     assert path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    assert axes.get_xlim() == (7.0, 13.0) and axes.get_ylim() == (-2.0, 0.0)  # along the line
+    assert axes.get_xlim() == (7.0, 13.0) and axes.get_ylim() == (-2.0, 0.0)  # along the profile
     assert axes.get_aspect() == 1.0
     assert colorbar.get_ylabel() == "Vs [m/s]"
     legend = axes.get_legend()

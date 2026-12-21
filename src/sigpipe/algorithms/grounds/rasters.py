@@ -49,7 +49,7 @@ def deepest_change(grid: VelocityGrid) -> float:
 
 def cell_properties(grid: VelocityGrid, points_m: np.ndarray) -> np.ndarray:
     """The shear and compressional velocities (m/s) and the density (kg/m³) of the cell of `grid`
-    that holds each of `points_m` (n, 2: x along the line, elevation; m): (3, n). The cell is
+    that holds each of `points_m` (n, 2: x along the profile, elevation; m): (3, n). The cell is
     the nearest column's (the first of a tie) whose top is the first at or above the point, the
     column's first cell above the ground and its last below the floor."""
     cells = filled_cells(grid)

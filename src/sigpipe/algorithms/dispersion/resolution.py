@@ -19,7 +19,7 @@ from sigpipe.objects.dispersion.picking import (
 
 
 def receiver_spacings(acquisition: Acquisition | None) -> list[float] | None:
-    """Distances between consecutive receivers of a line (ordered by x),
+    """Distances between consecutive receivers of a profile (ordered by x),
     along the ground (x, z), or None when the array geometry isn't known.
     """
     if acquisition is None or len(acquisition.receivers) < 2:
@@ -33,8 +33,8 @@ def receiver_spacings(acquisition: Acquisition | None) -> list[float] | None:
 
 
 def min_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
-    """Smallest wavelength a receiver line can reliably resolve: twice its
-    smallest spacing (the spatial Nyquist limit), or None when the array
+    """Smallest wavelength a profile's receivers can reliably resolve: twice
+    their smallest spacing (the spatial Nyquist limit), or None when the array
     geometry isn't known. Below it, picks are spatially aliased.
     """
     spacings_m = receiver_spacings(acquisition)
@@ -44,7 +44,7 @@ def min_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
 def shortest_picked_wavelength(
     acquisition: Acquisition | None, wavelength_in_spacings: float = PICKED_WAVELENGTH_IN_SPACINGS
 ) -> float | None:
-    """The shortest wavelength the picker searches: `wavelength_in_spacings` of the line's
+    """The shortest wavelength the picker searches: `wavelength_in_spacings` of the profile's
     smallest receiver spacing (the picking's min_wavelength_in_spacings, one by default:
     PICKED_WAVELENGTH_IN_SPACINGS), or None when the array geometry isn't known."""
     spacings_m = receiver_spacings(acquisition)
@@ -52,8 +52,8 @@ def shortest_picked_wavelength(
 
 
 def max_resolvable_wavelength(acquisition: Acquisition | None) -> float | None:
-    """Longest wavelength a receiver line resolves: its length along the
-    ground (the aperture), or None when the array geometry isn't known.
+    """Longest wavelength a profile's receivers resolve: their length along
+    the ground (the aperture), or None when the array geometry isn't known.
     """
     spacings_m = receiver_spacings(acquisition)
     return sum(spacings_m) if spacings_m else None
@@ -87,7 +87,7 @@ def noise_floor(image: DispersionImage) -> float:
     """The level random phases sum to on a phase-shift image of `image`'s receivers, their root
     mean square 1 / sqrt(N) over the N traces its phase shift sums (summed_traces: a trace at
     its source is not one): the picker's floor, under which a maximum is noise, which the
-    tracking picker, the line's picker and the image's measures read. ValueError where its
+    tracking picker, the profile's picker and the image's measures read. ValueError where its
     receivers are not known, where none is off its source, or for an image of group velocities
     (check_phase_image)."""
     check_phase_image(image)
@@ -101,7 +101,7 @@ def noise_floor(image: DispersionImage) -> float:
 
 def check_phase_image(image: DispersionImage) -> None:
     """ValueError for an image of group velocities (FTAN's, a trace's): it has no phase-shift
-    noise floor nor plane wave's peaks, which the tracking picker, the line's picker and the
+    noise floor nor plane wave's peaks, which the tracking picker, the profile's picker and the
     image's measures read; the box and lasso pickers pick it."""
     if image.velocity_type != "phase":
         raise ValueError(

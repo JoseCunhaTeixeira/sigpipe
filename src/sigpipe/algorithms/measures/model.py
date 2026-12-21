@@ -375,7 +375,7 @@ def shear_velocities_at(
 
 def report_depths(longest_wavelengths_m: Sequence[float], count: int = 5) -> tuple[float, ...]:
     """Round depths, at most `count`, down to half the median of `longest_wavelengths_m` (the
-    depth a line's curves resolve): where a line's models are compared and reported."""
+    depth a profile's curves resolve): where a profile's models are compared and reported."""
     if not longest_wavelengths_m:
         return ()
     reach_m = float(np.median(longest_wavelengths_m)) / 2

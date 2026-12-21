@@ -1,5 +1,5 @@
-"""A line's ground as a section: the windows' columns (SectionWindow) smoothed along it
-(AlongLine), its shear velocities on a grid with what the data inform (LineSection),
+"""A profile's ground as a section: the windows' columns (SectionWindow) smoothed along it
+(AlongProfile), its shear velocities on a grid with what the data inform (ProfileSection),
 and a rock-physics quantity on a grid (RockPhysicsGrid)."""
 
 from typing import Annotated, ClassVar, Literal, Self
@@ -21,10 +21,10 @@ from sigpipe.objects.model import (
 type RockPhysicsQuantity = Literal["shear_modulus_pa", "shear_velocity_m_per_s"]
 
 
-class AlongLine(Model):
-    """A section's columns smoothed along the line (sigpipe.algorithms.grounds.sections.velocity's
-    `along_line`): their positions, ground and floor elevations, the cells outside them, and the
-    smoothing's window length."""
+class AlongProfile(Model):
+    """A section's columns smoothed along the profile
+    (sigpipe.algorithms.grounds.sections.velocity's `along_profile`): their positions, ground and
+    floor elevations, the cells outside them, and the smoothing's window length."""
 
     HDF5: ClassVar[bool] = True
 
@@ -51,10 +51,10 @@ class SectionWindow(Model):
     shear_velocity_spread: ShearVelocitySpread | None = None
 
 
-class LineSection(Model):
-    """A line's shear velocities on a grid (`grid`, smoothed along the line), its `windows`' columns,
-    and what the data inform on it: down to where in each column, the fraction of the kept models
-    with an interface, their relative uncertainty."""
+class ProfileSection(Model):
+    """A profile's shear velocities on a grid (`grid`, smoothed along the profile), its `windows`'
+    columns, and what the data inform on it: down to where in each column, the fraction of the kept
+    models with an interface, their relative uncertainty."""
 
     HDF5: ClassVar[bool] = True
 
@@ -79,7 +79,7 @@ class LineSection(Model):
 
 
 class RockPhysicsGrid(Model):
-    """A rock-physics `quantity` along the line, in its SI unit (Pa, m/s, as its name says): one
+    """A rock-physics `quantity` along the profile, in its SI unit (Pa, m/s, as its name says): one
     column per inverted window, on the elevations its maker chose."""
 
     HDF5: ClassVar[bool] = True

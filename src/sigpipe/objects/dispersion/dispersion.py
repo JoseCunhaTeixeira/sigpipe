@@ -278,7 +278,7 @@ class DispersionCurves(Model):
 
 
 class OfAMode(Protocol):
-    """A product of one wave's mode along a line (a pseudo-section, a comparison's grids)."""
+    """A product of one wave's mode along a profile (a pseudo-section, a comparison's grids)."""
 
     @property
     def wave_type(self) -> WaveType: ...

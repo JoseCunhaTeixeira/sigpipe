@@ -397,7 +397,7 @@ def test_a_soil_reads_each_element_from_the_side_of_the_water_table_it_lies_on(
     centers = np.array([(5.0, -1.0), (5.0, -3.0)])
     found = region_properties(ground, 0, on_the_table, centers)
     assert found[1, 0] < 700.0 and found[1, 1] > 1_400.0
-    # far from the table, either side's the profile's value there
+    # far from the table, either side's the column's value there
     deep = np.array([(5.0, -4.0), (5.0, -4.0)])
     both = region_properties(ground, 0, deep, centers)
     np.testing.assert_allclose(both[:, 0], both[:, 1], rtol=1e-2)

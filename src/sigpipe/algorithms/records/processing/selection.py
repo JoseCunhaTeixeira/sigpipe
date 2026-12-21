@@ -1,4 +1,4 @@
-"""A record's segments selected by their f-k energy: those whose waves run along the line mostly
+"""A record's segments selected by their f-k energy: those whose waves run along the profile mostly
 one way are kept (selection_fk), and the selection is kept as it was made (selection_scores).
 
 Under numpy's sign convention a wave running toward larger offsets has its energy at negative
@@ -50,8 +50,8 @@ def fk_ratios(
     spectra = np.asarray(rfft(stream.amplitudes, n=time_length, axis=1), dtype=np.complex64)
 
     # Space FFT -> f-k spectrum, shape (wavenumbers, frequencies), at the traces' own count: a
-    # count padded to an even one (7 to 8) gains a Nyquist wavenumber. An even count's lies on
-    # neither side of the line (fftfreq files it as negative) and is left out of both: counted
+    # count padded to an even one (7 to 8) gains a Nyquist wavenumber. An even count's runs
+    # neither way along the profile (fftfreq files it as negative) and is left out of both: counted
     # negative, it tilted every ratio that way (white noise's to -0.14 on 7 traces, -0.09 on 11).
     spacing_m = even_spacing_m(known_acquisition(stream.acquisition))
     trace_count = stream.trace_count

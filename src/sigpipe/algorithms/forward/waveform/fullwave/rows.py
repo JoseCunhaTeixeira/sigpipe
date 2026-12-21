@@ -56,9 +56,9 @@ _FREE_FORM = 'Set Meshing to Free-form (meshing "free"), which follows any bound
 
 
 class _Lines(Model):
-    """The ground's lines over a mesh's domain, r (m) from the shot at `shot_position_m` (m along
-    the line): the pieces of its surface and of its boundaries (`surface`, `pieces`: each (k, 2: r,
-    z in m), r increasing), where they change across a line straight down (`breaks_m`, r), where
+    """The ground's profiles over a mesh's domain, r (m) from the shot at `shot_position_m` (m along
+    the profile): the pieces of its surface and of its boundaries (`surface`, `pieces`: each (k, 2:
+    r, z in m), r increasing), where they change across a line straight down (`breaks_m`, r), where
     one turns (`corners_m`, r), the widest a column may be where a smooth one bends (`bends_m`,
     (n, 2): r and the width, m), the PML's top and the bottom (`pml_top_m`, `bottom_m`)."""
 
@@ -124,7 +124,7 @@ def row_elements(
     turn_element_count: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The elements in rows of the mesh of `ground` around the shot at `shot_position_m` (m along
-    the line), where `layout` says it lies: their nodes' positions (n, 2: r, z in m), their nodes
+    the profile), where `layout` says it lies: their nodes' positions (n, 2: r, z in m), their nodes
     (m, 4: counterclockwise from the lower left) and the region of the ground each lies in (m).
     Each is as small as the slowest S wave there and the `constraints` (points (r, z in m) and the
     size there, the source's first) need, the sizes growing by `growth` an element at most, a bent
@@ -260,7 +260,7 @@ def _bends(piece: np.ndarray, turn_element_count: int) -> np.ndarray:
 
 
 def _split(points_m: np.ndarray, shot_position_m: float) -> tuple[list[np.ndarray], list[float]]:
-    """A line through `points_m` (k, 2: x along the line, z; m), r from the shot at
+    """A profile through `points_m` (k, 2: x along the profile, z; m), r from the shot at
     `shot_position_m`, in pieces whose r increases, cut where it runs straight up or down (the
     second list: the r there). ValueError where it folds back."""
     shifted_m = points_m - np.array([shot_position_m, 0.0])

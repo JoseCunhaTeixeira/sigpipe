@@ -24,7 +24,7 @@ FREQUENCY_HZ = 40 * 500.0 / SAMPLE_COUNT  # a bin of the records' spectra, near 
 WAVE_M_PER_S = 300.0
 
 
-def _line(source_x_m: float, slope: float = 0.0) -> LinearAcquisition:
+def _profile(source_x_m: float, slope: float = 0.0) -> LinearAcquisition:
     """Twelve receivers 1.5 m apart in x from 0 m, on a slope `slope` (dz / dx), the source at
     `source_x_m` on it."""
     receivers = tuple(Coordinate(x_m=1.5 * k, y_m=0.0, z_m=slope * 1.5 * k) for k in range(12))
@@ -35,10 +35,10 @@ def _line(source_x_m: float, slope: float = 0.0) -> LinearAcquisition:
 @pytest.mark.parametrize(
     "acquisition",
     [
-        pytest.param(_line(-4.5), id="a-shot-off-the-end"),
-        pytest.param(_line(-4.5, slope=1.0), id="a-slope"),
-        pytest.param(_line(7.5), id="a-split-spread-from-a-receiver"),
-        pytest.param(_line(0.0), id="a-correlation-from-its-first-receiver"),
+        pytest.param(_profile(-4.5), id="a-shot-off-the-end"),
+        pytest.param(_profile(-4.5, slope=1.0), id="a-slope"),
+        pytest.param(_profile(7.5), id="a-split-spread-from-a-receiver"),
+        pytest.param(_profile(0.0), id="a-correlation-from-its-first-receiver"),
     ],
 )
 def test_a_plane_waves_columns_are_its_phase_shift_image(acquisition: LinearAcquisition) -> None:
@@ -79,8 +79,8 @@ def test_a_plane_waves_columns_are_its_phase_shift_image(acquisition: LinearAcqu
 @pytest.mark.parametrize(
     "acquisition",
     [
-        pytest.param(_line(-4.5), id="a-shot-off-the-end"),
-        pytest.param(_line(0.0), id="a-correlation-from-its-first-receiver"),
+        pytest.param(_profile(-4.5), id="a-shot-off-the-end"),
+        pytest.param(_profile(0.0), id="a-correlation-from-its-first-receiver"),
     ],
 )
 def test_the_noise_floor_is_the_level_random_phases_sum_to(acquisition: LinearAcquisition) -> None:
@@ -114,7 +114,7 @@ def test_the_noise_floor_is_the_level_random_phases_sum_to(acquisition: LinearAc
 
 
 def test_an_image_with_no_trace_off_its_source_has_no_noise_floor() -> None:
-    acquisition = _line(0.0)
+    acquisition = _profile(0.0)
     image = DispersionImage(
         energies=np.ones((2, 3), dtype=np.float32),
         frequencies_hz=np.array([10.0, 20.0]),
@@ -132,7 +132,7 @@ def test_an_image_with_no_trace_off_its_source_has_no_noise_floor() -> None:
 def test_a_group_velocity_image_is_neither_picked_nor_measured_as_a_phase_shift_one() -> None:
     # FTAN's image, a trace's: no 1/sqrt(N) floor, no plane wave's peaks, which the tracking
     # picker and the image's measures read.
-    acquisition = _line(-4.5)
+    acquisition = _profile(-4.5)
     image = DispersionImage(
         energies=np.ones((4, 5), dtype=np.float32),
         frequencies_hz=np.linspace(5.0, 20.0, 4),
@@ -173,7 +173,7 @@ def test_a_group_velocity_image_is_neither_picked_nor_measured_as_a_phase_shift_
 def test_a_window_tells_a_velocity_from_an_infinite_one_at_wavelengths_under_its_aperture() -> None:
     # Twelve receivers 1.5 m apart: a 16.5 m aperture, against wavelengths of 15, 20 and 30 m.
     told = told_from_infinite(
-        np.array([20.0, 20.0, 10.0]), np.array([300.0, 400.0, 300.0]), _line(-3.0)
+        np.array([20.0, 20.0, 10.0]), np.array([300.0, 400.0, 300.0]), _profile(-3.0)
     )
 
     assert told.tolist() == [True, False, False]

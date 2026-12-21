@@ -2,10 +2,10 @@
 the shot (side_mesh: r (m) from the shot along that side, the shot on the axis r = 0, the ground at
 r the side's there, taken as rings around the shot), or plane strain, of the section around it
 (section_mesh: x (m) from the shot either way, the shot a line across the section). Below, r
-stands for x too; the ground is read at the shot's position along the line plus r. The source and
+stands for x too; the ground is read at the shot's position along the profile plus r. The source and
 each station stand at their depths below the ground's surface where they are (0: on it). Where a
-mesh lies is known before Gmsh makes it (mesh_layout). A line's run's mesh, placed along the line,
-is written as Gmsh's file (write_msh).
+mesh lies is known before Gmsh makes it (mesh_layout). A profile's run's mesh, placed along the
+profile, is written as Gmsh's file (write_msh).
 
 The mesh is quadrilaterals of 4 nodes on the boundaries of the ground itself
 (sigpipe.algorithms.grounds.regions.boundaries), made by Gmsh (the `fullwave` extra), free-form,
@@ -23,7 +23,7 @@ grows (the more rows it crosses there, the faster):
   is its one boundary, no cell's edge.
 - Each element lies inside one region of the ground (the regions' module says what a region is)
   and takes that region's material at its GLL points (gll_points): its layer's density, Vp and
-  Vs there, varied by the line's variation there; the grid's cell there; a soil's rock physics at
+  Vs there, varied by the profile's variation there; the grid's cell there; a soil's rock physics at
   the point's depth. A ground graded inside a region varies inside its elements; a material is
   never looked up by position among the regions.
 - Each element resolves the slowest S wave at its GLL points at the wavelet's top frequency,
@@ -48,7 +48,7 @@ grows (the more rows it crosses there, the faster):
   the half-space's Vs at the lowest frequency to fit DEPTH_IN_WAVELENGTHS times above it, and for
   two such elements under the deepest boundary, source and station. A model with a frame (a
   drawing's) is covered whole, its PML around the frame's sides and bottom, never inside it; a
-  ground along the whole line is cut around the stations. Without a PML (`pml_element_count` 0:
+  ground along the whole profile is cut around the stations. Without a PML (`pml_element_count` 0:
   Stacey's condition, free edges), the mesh ends where it would begin. Where the PML begins is a
   straight line of the mesh, vertical or horizontal: its elements lie wholly in it. The top is
   the ground's own surface everywhere, the PML's too. The rows of an axisymmetric mesh's bottom
@@ -203,7 +203,7 @@ def side_mesh(
     frame_span_m: tuple[float, float] | None = None,
     frame_depth_m: float | None = None,
 ) -> Mesh:
-    """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the line),
+    """The axisymmetric mesh of the side of the shot at `shot_position_m` (m along the profile),
     `source_depth_m` (m) below the surface there, whose ground at distance r (m) is `ground` at
     `shot_position_m` + r, recorded at the distances `station_positions_m` (m, > 0) and
     `station_depths_m` (m below the surface there), for waves up to `max_frequency_hz` and down to
@@ -249,7 +249,7 @@ def section_mesh(
     frame_depth_m: float | None = None,
 ) -> Mesh:
     """The plane-strain mesh of the section around the shot at `shot_position_m` (m along the
-    line) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
+    profile) whose ground at x (m from the shot, either way) is `ground` at `shot_position_m` + x,
     recorded at `station_positions_m` (m from the shot, either way, none at the source's point:
     at_source_point), as side_mesh's, free-form or in rows (`meshing`); ValueError too in rows
     where its boundaries do not each run across it (rows.row_elements), and ImportError free-form
@@ -276,11 +276,11 @@ def section_mesh(
 
 def write_msh(run: MeshedRun, path: Path) -> None:
     """`run`'s mesh written at `path` as Gmsh's .msh (format MSH_VERSION, by Gmsh's own writer:
-    `gmsh <path>` opens it): its nodes in the line's coordinates (x along the line, the mesh's r or
-    x plus its shot's position; y the elevation), its quadrilaterals, and views of each element's
-    value at its center GLL point (center_values): its Vs, Vp and density (VS_VIEW, VP_VIEW,
-    DENSITY_VIEW) and the absorbing layer it lies in (ABSORBING_VIEW: 0 none, 1 along x, 2 along
-    z, 3 both; C-PML's alone: Stacey's condition and free edges have no layer)."""
+    `gmsh <path>` opens it): its nodes in the profile's coordinates (x along the profile, the mesh's
+    r or x plus its shot's position; y the elevation), its quadrilaterals, and views of each
+    element's value at its center GLL point (center_values): its Vs, Vp and density (VS_VIEW,
+    VP_VIEW, DENSITY_VIEW) and the absorbing layer it lies in (ABSORBING_VIEW: 0 none, 1 along x, 2
+    along z, 3 both; C-PML's alone: Stacey's condition and free edges have no layer)."""
     gmsh = _gmsh()
     mesh = run.mesh
     node_count, element_count = len(mesh.node_positions_m), len(mesh.element_nodes)
@@ -324,7 +324,7 @@ def at_source_point(
     positions_m: np.ndarray,
     depths_m: np.ndarray,
 ) -> np.ndarray:
-    """Which of the points at `positions_m` (m along the line, or from the shot) and `depths_m`
+    """Which of the points at `positions_m` (m along the profile, or from the shot) and `depths_m`
     (m below the surface) are at the source's point, at `source_position_m` and `source_depth_m`:
     its place and its depth, each within POSITION_MARGIN_M, where the waves are singular (a
     receiver there records nothing, no mesh takes a station there)."""
@@ -654,7 +654,7 @@ def _session(gmsh: ModuleType) -> Generator[None]:
 
 def _half_space_velocity(ground: ModeledGround, start_m: float, end_m: float) -> float:
     """The fastest Vs (m/s) of the half-spaces of the columns of `ground` probed from `start_m` to
-    `end_m` (m along the line)."""
+    `end_m` (m along the profile)."""
     return max(
         float(ground.column(float(x_m)).shear_velocities_m_per_s[-1])
         for x_m in np.linspace(start_m, end_m, _PROBE_COUNT)
@@ -1032,7 +1032,7 @@ def _properties(
     sizing: _Sizing, region: int, points_m: np.ndarray, centers_m: np.ndarray
 ) -> np.ndarray:
     """The shear and compressional velocities (m/s) and density (kg/m³) of `region` (of the
-    ground, along the line) at `points_m` (elements, ..., 2: r, z in m), each element's from the
+    ground, along the profile) at `points_m` (elements, ..., 2: r, z in m), each element's from the
     side of its center `centers_m` (elements, 2): (3, points)."""
     shift_m = np.array([sizing.shot_position_m, 0.0])
     per_element = points_m.reshape(len(points_m), -1, 2)

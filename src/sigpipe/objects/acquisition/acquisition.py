@@ -1,5 +1,5 @@
 """An acquisition: a source and its receivers, of a kind that says how its offsets and middle
-are measured (any: neither; planar: over a plane; linear: along a profiled line), its JSON
+are measured (any: neither; planar: over a plane; linear: along a profile), its JSON
 keeping its kind (`AnyAcquisition`, read back of its class). Two acquisitions are equal when they
 are of one kind on the same points."""
 
@@ -19,7 +19,7 @@ class Acquisition(Model):
     """Source/receiver positions with no assumption about their geometry.
 
     Offsets and a representative "middle" position depend on whether the
-    receivers are scattered over a plane or strung along a profiled line,
+    receivers are scattered over a plane or strung along a profile,
     so the base class can't compute either without guessing -- use
     PlanarAcquisition or LinearAcquisition for that.
     """
@@ -33,7 +33,7 @@ class Acquisition(Model):
         """Source-to-receiver distances.
 
         Not implemented on the base class: whether this is a straight
-        chord or a distance along a topographic profile depends on the
+        chord or a distance along the ground's surface depends on the
         geometry, which only a concrete subclass knows.
         """
         raise NotImplementedError(
@@ -46,7 +46,7 @@ class Acquisition(Model):
         """Representative 'middle' position of this acquisition.
 
         Not implemented on the base class: a centroid is right for a
-        scattered array but wrong for a profiled line on irregular
+        scattered array but wrong for a profile on irregular
         topography, and only a concrete subclass knows which applies.
         """
         raise NotImplementedError(
@@ -90,7 +90,7 @@ class PlanarAcquisition(Acquisition):
     def mid_position_m(self) -> Coordinate:
         """Centroid of source and receivers together.
 
-        Unlike a linear survey's receiver line -- which the source sits
+        Unlike a profile's receivers -- which the source sits
         outside of by construction -- a planar acquisition's source is
         just another point in the same scattered footprint, so it belongs
         in the center of mass rather than being excluded from it. Rounded to
@@ -106,11 +106,11 @@ class PlanarAcquisition(Acquisition):
 
 class LinearAcquisition(Acquisition):
     """An Acquisition whose receivers (and source) lie along a single
-    profiled line in (x, z) -- the standard MASW/refraction survey layout.
+    profile in (x, z) -- the standard MASW/refraction survey layout.
 
     offsets and mid_position_m follow the ground-surface arc rather than
     straight chords/centroid, since that's the path a surface wave (and
-    the physical receiver line) actually takes over real topography.
+    the physical profile) actually takes over real topography.
     """
 
     kind: Literal["linear"] = "linear"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -127,39 +127,39 @@ class LinearAcquisition(Acquisition):
 
     @property
     def offsets_m(self) -> np.ndarray:
-        """Source-to-receiver distances along the (x, z) ground-surface
-        profile through the receivers and source (ordered by x), not as
+        """Source-to-receiver distances along the (x, z) ground surface
+        through the receivers and source (ordered by x), not as
         straight chords -- the physically correct travel distance for a
         surface wave on irregular topography.
         """
         points = (self.source, *self.receivers)
-        order, distances_m = _along_the_profile(points)
+        order, distances_m = _along_the_ground(points)
         arc_lengths_m = np.empty(len(points))
         arc_lengths_m[order] = distances_m
         return np.abs(arc_lengths_m[1:] - arc_lengths_m[0])
 
     @property
     def mid_position_m(self) -> Coordinate:
-        """Point at the geometric middle of the receiver line, located by
-        arc length along the (x, z) ground-surface profile.
+        """Point at the geometric middle of the receivers, located by arc
+        length along the (x, z) ground surface.
 
         A centroid or min/max average of the receivers only gives the
         right answer on flat or mildly-sloped ground -- on irregular
         topography the highest and lowest points in a window are rarely
-        at its middle, so those averages can land far from the receiver
-        line entirely. Walking the arc length instead finds the point
-        that actually splits the receiver line in half.
+        at its middle, so those averages can land far from the
+        receivers entirely. Walking the arc length instead finds the point
+        that actually splits the receivers in half.
 
         The source is deliberately excluded, unlike PlanarAcquisition's
-        centroid: window building keeps the source outside the receiver
-        line by construction, so folding it in here would pull the
-        midpoint off the line instead of finding its actual middle.
+        centroid: window building keeps the source outside the
+        receivers by construction, so folding it in here would pull the
+        midpoint away from the receivers' actual middle.
 
         Between two receivers, it is rounded to POSITION_DECIMAL_COUNT: its float noise gone.
         """
         if len(self.receivers) == 1:
             return self.receivers[0]
-        order, distances_m = _along_the_profile(self.receivers)
+        order, distances_m = _along_the_ground(self.receivers)
         receivers = [self.receivers[index] for index in order]
         half_m = float(distances_m[-1]) / 2
         for index in range(1, len(distances_m)):
@@ -172,9 +172,9 @@ class LinearAcquisition(Acquisition):
         return receivers[-1]
 
 
-def _along_the_profile(points: Sequence[Coordinate]) -> tuple[list[int], np.ndarray]:
+def _along_the_ground(points: Sequence[Coordinate]) -> tuple[list[int], np.ndarray]:
     """The order of `points` by x (stable), and the distance (m) of each, in that order, from the
-    first along the (x, z) profile through them: the ground's path between them, whatever the
+    first along the (x, z) ground surface through them: the ground's path between them, whatever the
     order they are given in."""
     order = sorted(range(len(points)), key=lambda index: points[index].x_m)
     ordered = [points[index] for index in order]

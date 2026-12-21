@@ -93,7 +93,7 @@ def test_on_an_even_window_a_flipped_segment_is_imaged_as_its_mirror_was() -> No
 
 
 def test_the_fk_band_takes_each_velocity_given() -> None:
-    # A 20 Hz wave moving along the line at 200 m/s, 24 receivers 1 m apart.
+    # A 20 Hz wave moving along the profile at 200 m/s, 24 receivers 1 m apart.
     sampling_frequency_hz = 500.0
     times_s = np.arange(1_000) / sampling_frequency_hz
     receiver_positions_m = np.arange(24, dtype=float)
@@ -143,7 +143,7 @@ def test_the_ratios_of_several_bands_are_each_one_s() -> None:
 @pytest.mark.parametrize("unit", [1e-20, 1e20])
 def test_the_fk_ratio_is_the_same_whatever_the_records_unit(unit: float) -> None:
     # A correlation of two records in metres per newton is near 1e-20: the energies either way
-    # along the line, and so their ratio, scale alike.
+    # along the profile, and so their ratio, scale alike.
     sampling_frequency_hz = 500.0
     times_s = np.arange(1_000) / sampling_frequency_hz
     receiver_positions_m = np.arange(24, dtype=float)
@@ -170,7 +170,7 @@ def test_the_fk_ratio_is_the_same_whatever_the_records_unit(unit: float) -> None
 
 
 def test_a_band_holding_none_of_the_spectrum_has_a_ratio_of_0() -> None:
-    # Above 1e9 m/s no wavenumber but 0 is left, and it is neither way along the line.
+    # Above 1e9 m/s no wavenumber but 0 is left, and it is neither way along the profile.
     sampling_frequency_hz = 500.0
     times_s = np.arange(1_000) / sampling_frequency_hz
     receiver_positions_m = np.arange(24, dtype=float)

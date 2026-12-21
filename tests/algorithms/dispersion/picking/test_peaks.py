@@ -16,7 +16,7 @@ from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 
 
-def _line(spacing_m: float, slope: float = 0.0, count: int = 24) -> LinearAcquisition:
+def _profile(spacing_m: float, slope: float = 0.0, count: int = 24) -> LinearAcquisition:
     """`count` receivers `spacing_m` apart in x on a slope `slope` (dz / dx), the source a spacing
     before the first."""
     return LinearAcquisition(
@@ -30,7 +30,7 @@ def _line(spacing_m: float, slope: float = 0.0, count: int = 24) -> LinearAcquis
 def test_an_uncertainty_grows_with_the_wavelength_up_to_its_cap() -> None:
     # 300 m/s over 24 receivers 1 m apart (a 23 m window), from 2 to 50 window lengths: past the
     # slowness the array resolves, any faster velocity fits, and the uncertainty is the cap's.
-    acquisition = _line(1.0)
+    acquisition = _profile(1.0)
     window_lengths = np.array([2.0, 4.0, 6.0, 8.0, 12.0, 20.0, 50.0])
     velocities_m_per_s = np.full(window_lengths.size, 300.0)
     frequencies_hz = velocities_m_per_s / (window_lengths * 23.0)
@@ -44,20 +44,20 @@ def test_an_uncertainty_grows_with_the_wavelength_up_to_its_cap() -> None:
 
 
 def test_an_uncertainty_reads_the_spacing_along_the_ground() -> None:
-    # 1 m apart in x on a 45° slope: √2 m apart along the ground, as on a flat line of √2 m.
+    # 1 m apart in x on a 45° slope: √2 m apart along the ground, as on a flat profile of √2 m.
     frequencies_hz = np.array([10.0, 20.0, 40.0])
     velocities_m_per_s = np.array([400.0, 300.0, 250.0])
 
-    on_the_slope = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _line(1.0, 1.0))
-    on_the_flat = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _line(math.sqrt(2)))
+    on_the_slope = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _profile(1.0, 1.0))
+    on_the_flat = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _profile(math.sqrt(2)))
 
     assert on_the_slope is not None and on_the_flat is not None
     np.testing.assert_allclose(on_the_slope, on_the_flat, rtol=1e-12)
 
 
-def test_a_virtual_source_on_a_receiver_resolves_as_the_line_of_the_traces_summed() -> None:
+def test_a_virtual_source_on_a_receiver_resolves_as_the_profile_of_the_traces_summed() -> None:
     # A virtual shot gather of 5 receivers 1.5 m apart, its source on the first: the phase shift
-    # sums the 4 traces off it, at 1.5 to 6 m, as an active line of 4 receivers a spacing past
+    # sums the 4 traces off it, at 1.5 to 6 m, as an active profile of 4 receivers a spacing past
     # its shot does. Counting the source's receiver resolved it as 5 traces.
     frequencies_hz = np.array([10.0, 20.0, 40.0])
     velocities_m_per_s = np.array([400.0, 300.0, 250.0])
@@ -67,10 +67,12 @@ def test_a_virtual_source_on_a_receiver_resolves_as_the_line_of_the_traces_summe
     )
 
     on_the_gather = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, virtual_gather)
-    on_the_line = lorentzian_uncertainty(frequencies_hz, velocities_m_per_s, _line(1.5, count=4))
+    on_the_profile = lorentzian_uncertainty(
+        frequencies_hz, velocities_m_per_s, _profile(1.5, count=4)
+    )
 
-    assert on_the_gather is not None and on_the_line is not None
-    np.testing.assert_allclose(on_the_gather, on_the_line, rtol=1e-12)
+    assert on_the_gather is not None and on_the_profile is not None
+    np.testing.assert_allclose(on_the_gather, on_the_profile, rtol=1e-12)
 
 
 def test_a_top_flat_to_float_noise_peaks_and_refines_as_a_flat_one() -> None:

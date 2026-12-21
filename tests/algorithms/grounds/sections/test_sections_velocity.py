@@ -1,5 +1,5 @@
 """The shear velocity section on a grid, as PAC shows it: each window's column from its own ground
-down, smoothed along the line over a fraction of a window's length or not."""
+down, smoothed along the profile over a fraction of a window's length or not."""
 
 import numpy as np
 import pytest
@@ -15,7 +15,7 @@ from sigpipe.algorithms.grounds.sections.velocity import (
     velocity_grid,
 )
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.ground import LateralChange, LineGround
+from sigpipe.objects.grounds.ground import LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import (
     BOUNDARY_TOLERANCE_M,
     VelocityModel,
@@ -92,7 +92,7 @@ def test_each_column_runs_from_its_ground_to_its_models_depth_smoothed_or_not() 
         assert not np.isnan(grid.shear_velocities_m_per_s[:, -1]).all(), smoothing
 
 
-def _line(top_shear_velocities_m_per_s: np.ndarray) -> VelocitySection:
+def _profile(top_shear_velocities_m_per_s: np.ndarray) -> VelocitySection:
     """Windows 1.5 m apart on flat ground, their top layer's shear velocities
     `top_shear_velocities_m_per_s`."""
     positions_m = np.arange(top_shear_velocities_m_per_s.size) * 1.5
@@ -108,19 +108,19 @@ def _line(top_shear_velocities_m_per_s: np.ndarray) -> VelocitySection:
 
 def test_an_alternation_from_window_to_window_evens_out() -> None:
     # Alternately 200 and 400 m/s from a window to the next.
-    section = _line(np.where(np.arange(40) % 2, 400.0, 200.0))
+    section = _profile(np.where(np.arange(40) % 2, 400.0, 200.0))
 
     plain = velocity_grid(section)
     grid = velocity_grid(section, lateral_smoothing=True, window_length_m=12.0)
 
     assert np.ptp(plain.shear_velocities_m_per_s[:, 0]) == 200.0
-    # Smoothed over a third of 12 m windows: their mean (away from the line's ends).
+    # Smoothed over a third of 12 m windows: their mean (away from the profile's ends).
     inner = (grid.positions_m > 9.0) & (grid.positions_m < 49.5)
     np.testing.assert_allclose(grid.shear_velocities_m_per_s[inner, 0], 300.0, atol=10.0)
 
 
 def test_one_odd_model_does_not_spread() -> None:
-    section = _line(np.where(np.arange(40) == 20, 2_000.0, 300.0))
+    section = _profile(np.where(np.arange(40) == 20, 2_000.0, 300.0))
 
     grid = velocity_grid(section, lateral_smoothing=True, window_length_m=12.0)
 
@@ -150,7 +150,7 @@ def test_the_depth_informed_is_smoothed_as_the_section() -> None:
         [_ground_elevation(float(x)) for x in WINDOW_POSITIONS_M],
     )
     informed = (ground_elevations_m - smoothed)[~unknown]
-    # The deep window softened along the line, as the section's shear velocities; never above
+    # The deep window softened along the profile, as the section's shear velocities; never above
     # the ground.
     assert informed.min() >= 5.0 and 5.5 < informed.max() < 12.0
 
@@ -239,7 +239,7 @@ def test_the_uncertainty_is_drawn_from_each_ground_and_smoothed_as_the_shear_vel
 
 
 # A fault at 7 m: the soft ground on its left, the stiff one on its right.
-FAULT = LineGround(
+FAULT = ProfileGround(
     change=LateralChange.FAULT,
     left=SOFT_ON_GRID,
     right=STIFF_ON_GRID,
@@ -338,8 +338,8 @@ def test_a_ground_on_a_grid_keeps_its_surfaces_elevations() -> None:
 
 def test_a_section_is_as_fine_as_its_models_unless_its_caller_asks_fewer_cells() -> None:
     # 40 windows 1.5 m apart, each model 1 cm a step down: every step, unless the caller (a
-    # line's products, a view) asks about so many elevations and so many columns at most.
-    section = _line(np.where(np.arange(40) % 2, 400.0, 200.0))
+    # profile's products, a view) asks about so many elevations and so many columns at most.
+    section = _profile(np.where(np.arange(40) % 2, 400.0, 200.0))
     depth_m = sum(section.models[0].thicknesses_m.tolist())
 
     whole = velocity_grid(section, lateral_smoothing=True, window_length_m=12.0)

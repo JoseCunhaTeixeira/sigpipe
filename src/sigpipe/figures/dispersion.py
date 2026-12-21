@@ -1,5 +1,5 @@
 """Dispersion: an image by frequency and velocity with the curves picked and modeled over it, curves
-alone, a line's curves as a pseudo-section, and its picked and modeled curves compared."""
+alone, a profile's curves as a pseudo-section, and its picked and modeled curves compared."""
 
 import matplotlib.pyplot as plt
 import numpy as np

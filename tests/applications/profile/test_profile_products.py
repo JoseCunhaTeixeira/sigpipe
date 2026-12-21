@@ -1,7 +1,7 @@
-"""The line's products on the synthetic shots' line: its three windows' mode 0 picked, the first two
-inverted, and with sigpipe's silex extra, their soil columns too. Each product holds what its
-builder makes of the windows' files, saved and read back the same, and its figures are drawn from
-it."""
+"""The profile's products on the synthetic shots' profile: its three windows' mode 0 picked, the
+first two inverted, and with sigpipe's silex extra, their soil columns too. Each product holds what
+its builder makes of the windows' files, saved and read back the same, and its figures are drawn
+from it."""
 
 import importlib.util
 import json
@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from layered_grounds import ratio_column
 from matplotlib.figure import Figure
-from synthetic import line_processing, run_synthetic_line
+from synthetic import profile_processing, run_synthetic_profile
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.sections import pseudo_section
@@ -26,7 +26,7 @@ from sigpipe.algorithms.grounds.sections.petro import (
     rock_physics_grid,
 )
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
-from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, line_section
+from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, profile_section
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     NETWORK_FILE,
     bundled_silex_model_folder,
@@ -39,12 +39,12 @@ from sigpipe.algorithms.inversion.dispersion.seismic.chains import (
     series_order,
     series_priors,
 )
-from sigpipe.algorithms.measures.line import model_series
 from sigpipe.algorithms.measures.model import measure_model, mode_checks
-from sigpipe.applications.line import inversion as line_inversion
-from sigpipe.applications.line import petro
-from sigpipe.applications.line import products as line_products
-from sigpipe.applications.line.folder import (
+from sigpipe.algorithms.measures.profile import model_series
+from sigpipe.applications.profile import inversion as profile_inversion
+from sigpipe.applications.profile import petro
+from sigpipe.applications.profile import products as profile_products
+from sigpipe.applications.profile.folder import (
     REPLACED_FOLDER,
     RUN_FIGURE_PREFIXES,
     STAGE_FILES,
@@ -56,10 +56,10 @@ from sigpipe.applications.line.folder import (
     window_folders,
     xmid_of,
 )
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.inversion import (
     CHAINS_FILE,
     COMPARISON_STEM,
-    LINE_SUMMARY_FIGURE,
+    PROFILE_SUMMARY_FIGURE,
     RESULT_FILE,
     SECTION_ELEVATION_COUNT,
     SECTION_FIGURE,
@@ -78,13 +78,13 @@ from sigpipe.applications.line.inversion import (
     load_section_left_out,
     picked_curve,
     save_comparisons,
-    save_line_summary,
+    save_profile_summary,
     save_section,
     save_section_left_out,
 )
-from sigpipe.applications.line.manifest import window_length
-from sigpipe.applications.line.measuring import measure_run, unmeasured
-from sigpipe.applications.line.petro import (
+from sigpipe.applications.profile.manifest import window_length
+from sigpipe.applications.profile.measuring import measure_run, unmeasured
+from sigpipe.applications.profile.petro import (
     MODEL_FILE,
     ROCK_PHYSICS_FILE,
     PetroComparison,
@@ -97,7 +97,7 @@ from sigpipe.applications.line.petro import (
     save_petro_figures,
     silex_model_coverage,
 )
-from sigpipe.applications.line.picking import (
+from sigpipe.applications.profile.picking import (
     CURVES_FILE,
     PICKS_FIGURE_STEM,
     PseudoSections,
@@ -107,17 +107,17 @@ from sigpipe.applications.line.picking import (
     save_pick,
     save_picks_figures,
 )
-from sigpipe.applications.line.products import (
+from sigpipe.applications.profile.products import (
     PRODUCTS,
     load_product,
-    save_line,
-    save_line_figures,
     save_product,
+    save_profile_figures,
+    save_profile_products,
     unsaved,
 )
 from sigpipe.objects.dispersion.picking import Picking
 from sigpipe.objects.grounds.petro_model import PetroModel
-from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import RockPhysicsColumn
 from sigpipe.objects.inversion.chains import DEPTH_SERIES_PREFIX, Chains, ChainTraces, Marginal
 from sigpipe.objects.inversion.inversion import FixedLayers, LayerPrior, Sampling
 from sigpipe.objects.measures.limits import ModelLimits
@@ -142,11 +142,11 @@ SILEX = all(importlib.util.find_spec(name) for name in ("keras", "keras_nlp"))
 
 
 @pytest.fixture(scope="module")
-def line(records_folder: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The shots' line: mode 0 picked in its three windows, the first two inverted."""
-    processing_folder = tmp_path_factory.mktemp("line") / "processing"
-    manifest = run_synthetic_line(
-        records_folder, processing_folder, "shots", line_processing("active")
+def profile(records_folder: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The shots' profile: mode 0 picked in its three windows, the first two inverted."""
+    processing_folder = tmp_path_factory.mktemp("profile") / "processing"
+    manifest = run_synthetic_profile(
+        records_folder, processing_folder, "shots", profile_processing("active")
     )
     run_folder = find_run(manifest.run_id, processing_folder)
     for window in manifest.windows:
@@ -161,20 +161,20 @@ def line(records_folder: Path, tmp_path_factory: pytest.TempPathFactory) -> Path
 
 
 @pytest.fixture(scope="module")
-def petro_line(line: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The line, its two inverted windows' soil columns too (the bundled Grand Est model, which
+def petro_profile(profile: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The profile, its two inverted windows' soil columns too (the bundled Grand Est model, which
     covers the shots' curves)."""
     if not SILEX:
         pytest.skip("needs sigpipe's silex extra")
-    run = Path(shutil.copytree(line, tmp_path_factory.mktemp("petro") / line.name))
+    run = Path(shutil.copytree(profile, tmp_path_factory.mktemp("petro") / profile.name))
     for unit in window_folders(run)[:2]:
         invert_window_petro(run / unit, MODEL_DIR)
     return run
 
 
-def _copy(line: Path, tmp_path: Path) -> Path:
-    """A copy of the line to change, its files' times kept."""
-    return Path(shutil.copytree(line, tmp_path / line.name))
+def _copy(profile: Path, tmp_path: Path) -> Path:
+    """A copy of the profile to change, its files' times kept."""
+    return Path(shutil.copytree(profile, tmp_path / profile.name))
 
 
 def _same(one: Model | None, other: Model | None) -> bool:
@@ -193,7 +193,7 @@ def _picked_as(folder: Path, mode: int) -> None:
 
 
 def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
-    """Window folder `folder`'s results of `stage` moved out of the line, to `into`."""
+    """Window folder `folder`'s results of `stage` moved out of the profile, to `into`."""
     into.mkdir()
     for pattern in STAGE_FILES[stage]:
         for path in folder.glob(pattern):
@@ -201,9 +201,9 @@ def _set_aside(folder: Path, into: Path, stage: Stage = "inversion") -> None:
 
 
 def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
-    line: Path, tmp_path: Path
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     folder = run / window_folders(run)[2]  # picked, not inverted
     invert_window(folder, PRIOR.replace(compressional_to_shear_ratio=2.0), SAMPLING, (0,), seed=0)
 
@@ -232,8 +232,10 @@ def test_a_window_inverted_at_its_own_ratio_models_and_checks_its_modes_at_it(
     assert report.inversion.mode_checks != mode_checks(at_default, (picked,))
 
 
-def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_path: Path) -> None:
-    run = _copy(line, tmp_path)
+def test_each_mode_picked_in_two_windows_has_its_pseudo_section(
+    profile: Path, tmp_path: Path
+) -> None:
+    run = _copy(profile, tmp_path)
     units = window_folders(run)
     _picked_as(run / units[0], MODE_1)
 
@@ -249,25 +251,27 @@ def test_each_mode_picked_in_two_windows_has_its_pseudo_section(line: Path, tmp_
     assert _same(load_product(run, PseudoSections), product)
 
 
-def test_the_inversions_section_is_the_line_section_unsmoothed_and_smoothed(line: Path) -> None:
-    units = window_folders(line)
-    length = window_length(line)
+def test_the_inversions_section_is_the_profile_section_unsmoothed_and_smoothed(
+    profile: Path,
+) -> None:
+    units = window_folders(profile)
+    length = window_length(profile)
 
-    product = inversion_section(line)
+    product = inversion_section(profile)
 
-    results = inverted_windows(line, units)
+    results = inverted_windows(profile, units)
     inversions = list(results.values())
-    measures = [load_inversion_measures(line / unit) for unit in results]
-    # On the sizes the line's products save their sections at.
+    measures = [load_inversion_measures(profile / unit) for unit in results]
+    # On the sizes the profile's products save their sections at.
     sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
-    plain = line_section(inversions, measures, DEFAULT_MODEL, False, length, *sizes)
-    smoothed = line_section(inversions, measures, DEFAULT_MODEL, True, length, *sizes)
+    plain = profile_section(inversions, measures, DEFAULT_MODEL, False, length, *sizes)
+    smoothed = profile_section(inversions, measures, DEFAULT_MODEL, True, length, *sizes)
     assert _same(product.plain, plain) and _same(product.smoothed, smoothed)
 
 
-def test_the_inversions_section_holds_vp_only_when_asked(line: Path) -> None:
-    product = inversion_section(line)
-    asked = inversion_section(line, compressional_velocities=True)
+def test_the_inversions_section_holds_vp_only_when_asked(profile: Path) -> None:
+    product = inversion_section(profile)
+    asked = inversion_section(profile, compressional_velocities=True)
     for shown, modeled in ((product.plain, asked.plain), (product.smoothed, asked.smoothed)):
         assert shown is not None and modeled is not None
         assert shown.grid.compressional_velocities_m_per_s is None
@@ -278,9 +282,9 @@ def test_the_inversions_section_holds_vp_only_when_asked(line: Path) -> None:
 
 
 def test_the_comparisons_hold_each_mode_picked_and_modeled_in_two_windows(
-    line: Path, tmp_path: Path
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     # Picked in the two windows inverted, but not inverted: nothing modeled to compare it with.
     for unit in window_folders(run)[:2]:
         _picked_as(run / unit, MODE_1)
@@ -292,16 +296,16 @@ def test_the_comparisons_hold_each_mode_picked_and_modeled_in_two_windows(
     assert _same(product.comparisons["rayleigh_0"], comparison_grids(run, results, MODE_0))
 
 
-def test_the_products_are_saved_and_read_back_the_same(line: Path, tmp_path: Path) -> None:
-    run = _copy(line, tmp_path)
+def test_the_products_are_saved_and_read_back_the_same(profile: Path, tmp_path: Path) -> None:
+    run = _copy(profile, tmp_path)
 
     for product in (inversion_section(run), inversion_comparisons(run)):
         save_product(run, product)
         assert _same(load_product(run, type(product)), product)
 
 
-def test_the_section_leaves_out_the_windows_named(line: Path, tmp_path: Path) -> None:
-    run = _copy(line, tmp_path)
+def test_the_section_leaves_out_the_windows_named(profile: Path, tmp_path: Path) -> None:
+    run = _copy(profile, tmp_path)
     # The third window inverted too: three windows, one of them left out.
     units = window_folders(run)
     invert_window(run / units[2], PRIOR, SAMPLING, (MODE_0,), seed=0)
@@ -311,7 +315,7 @@ def test_the_section_leaves_out_the_windows_named(line: Path, tmp_path: Path) ->
     kept = inverted_windows(run, units[1:])
     measures = [load_inversion_measures(run / unit) for unit in kept]
     sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
-    plain = line_section(
+    plain = profile_section(
         list(kept.values()), measures, DEFAULT_MODEL, False, window_length(run), *sizes
     )
     assert _same(inversion_section(run).plain, plain)
@@ -320,29 +324,29 @@ def test_the_section_leaves_out_the_windows_named(line: Path, tmp_path: Path) ->
 
 
 def test_the_section_is_made_again_when_the_windows_left_out_change(
-    line: Path, tmp_path: Path
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
-    save_line(run)
+    run = _copy(profile, tmp_path)
+    save_profile_products(run)
 
     save_section_left_out(run, [window_folders(run)[0]])
 
     assert load_product(run, InversionSection) is None
     assert load_product(run, InversionComparisons) is None
-    assert save_line(run) == (InversionSection, InversionComparisons)
+    assert save_profile_products(run) == (InversionSection, InversionComparisons)
     section = load_product(run, InversionSection)
     # One window inverted left in the section: none to draw.
     assert section is not None and section.plain is None
 
 
-def test_a_run_without_the_file_leaves_nothing_out(line: Path) -> None:
-    assert load_section_left_out(line) == frozenset()
-    assert SECTION_LEFT_OUT_FILE not in product_inputs(line, InversionSection)
+def test_a_run_without_the_file_leaves_nothing_out(profile: Path) -> None:
+    assert load_section_left_out(profile) == frozenset()
+    assert SECTION_LEFT_OUT_FILE not in product_inputs(profile, InversionSection)
 
 
-def test_a_models_series_is_its_monitored_models_vs_at_the_depths_asked(line: Path) -> None:
-    unit = window_folders(line)[0]
-    result = load_result(line / unit)
+def test_a_models_series_is_its_monitored_models_vs_at_the_depths_asked(profile: Path) -> None:
+    unit = window_folders(profile)[0]
+    result = load_result(profile / unit)
     assert result is not None
     monitored = result.models["ensemble"]
     tops_m = np.concatenate(([0.0], np.cumsum(monitored.thicknesses_m)))
@@ -356,10 +360,10 @@ def test_a_models_series_is_its_monitored_models_vs_at_the_depths_asked(line: Pa
     np.testing.assert_allclose(series.values, monitored.shear_velocities_m_per_s[:3], atol=0.05)
 
 
-def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
-    line: Path, tmp_path: Path
+def test_a_profile_with_one_window_inverted_has_no_section_nor_figure(
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     save_section(run, inversion_section(run))
     save_comparisons(run, inversion_comparisons(run))
     assert (run / SECTION_FIGURE).exists()
@@ -370,7 +374,7 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     save_comparisons(run, comparisons)
 
     assert section.plain is None and section.smoothed is None and comparisons.comparisons == {}
-    # Saved as they are: the views say two windows are needed, not that the line is not saved.
+    # Saved as they are: the views say two windows are needed, not that the profile is not saved.
     save_product(run, section)
     loaded = load_product(run, InversionSection)
     assert loaded is not None and loaded.plain is None
@@ -379,8 +383,8 @@ def test_a_line_with_one_window_inverted_has_no_section_nor_figure(
     assert not any((run / name).exists() for name in figures)
 
 
-def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Path) -> None:
-    run = _copy(line, tmp_path)
+def test_the_figures_are_drawn_from_the_products_alone(profile: Path, tmp_path: Path) -> None:
+    run = _copy(profile, tmp_path)
     for unit in window_folders(run)[:2]:
         _picked_as(run / unit, MODE_1)
     picks, section, comparisons = (
@@ -408,9 +412,9 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
         f"{COMPARISON_STEM}_rayleigh_0_wavelength.png",
     }
     assert all(path.name.startswith(RUN_FIGURE_PREFIXES) for path in elsewhere.iterdir())
-    # Where the windows are, the line at a glance.
+    # Where the windows are, the profile at a glance.
     save_section(run, section)
-    assert (run / LINE_SUMMARY_FIGURE).exists()
+    assert (run / PROFILE_SUMMARY_FIGURE).exists()
     # A mode no longer picked in two windows: its figures removed with the others drawn again.
     (run / window_folders(run)[1] / CURVES_FILE).unlink()
     save_picks_figures(run, picks)
@@ -422,13 +426,13 @@ def test_the_figures_are_drawn_from_the_products_alone(line: Path, tmp_path: Pat
     assert np.isfinite(fewer.sections["rayleigh_0"].phase_velocities_by_frequency_m_per_s).any()
 
 
-def test_the_line_at_a_glance_reads_each_windows_report(
-    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_profile_at_a_glance_reads_each_windows_report(
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The first window's report an older version's, its depths watched not said: its chains are
-    # judged on every series (judged_series). The line at a glance shows each report's worst
+    # judged on every series (judged_series). The profile at a glance shows each report's worst
     # R-hat, at the limits given, measuring nothing again.
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     units = window_folders(run)[:2]
     older = run / units[0] / RESULT_FILE
     report = ModelReport.load(report_path(older))
@@ -443,9 +447,9 @@ def test_the_line_at_a_glance_reads_each_windows_report(
         drawn.update(values)
         return Figure()
 
-    monkeypatch.setattr(line_inversion, "plot_line_summary", summary_figure)
+    monkeypatch.setattr(profile_inversion, "plot_profile_summary", summary_figure)
 
-    save_line_summary(run, units, limits)
+    save_profile_summary(run, units, limits)
 
     reports = [ModelReport.load(report_path(run / unit / RESULT_FILE)) for unit in units]
     expected = [np.nan if one.worst_rhat is None else one.worst_rhat for one in reports]
@@ -454,16 +458,18 @@ def test_the_line_at_a_glance_reads_each_windows_report(
     assert (drawn["max_rhat"], drawn["max_normalized_rms"]) == (1.05, 2.0)
 
 
-def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_path: Path) -> None:
-    units = window_folders(petro_line)
-    length = window_length(petro_line)
-    section = petro_models(petro_line, units)
+def test_the_soil_columns_sections_are_the_petro_grids(petro_profile: Path, tmp_path: Path) -> None:
+    units = window_folders(petro_profile)
+    length = window_length(petro_profile)
+    section = petro_models(petro_profile, units)
     assert section is not None
-    inverted = [petro_line / unit for unit in units[:2]]  # the windows holding a soil column
+    inverted = [petro_profile / unit for unit in units[:2]]  # the windows holding a soil column
     models = [PetroModel.load(folder / MODEL_FILE) for folder in inverted]
-    profiles = [RockPhysicsProfile.load(folder / ROCK_PHYSICS_FILE) for folder in inverted]
+    rock_physics_columns = [
+        RockPhysicsColumn.load(folder / ROCK_PHYSICS_FILE) for folder in inverted
+    ]
 
-    product = petro_sections(petro_line)
+    product = petro_sections(petro_profile)
 
     sizes = (SECTION_ELEVATION_COUNT, SECTION_POSITION_COUNT)
     assert _same(product.soils, petro_grid(section, False, length, *sizes))
@@ -472,37 +478,37 @@ def test_the_soil_columns_sections_are_the_petro_grids(petro_line: Path, tmp_pat
         set(product.rock_physics) == set(product.rock_physics_smoothed) == set(ROCK_PHYSICS_FIELDS)
     )
     for quantity in ROCK_PHYSICS_FIELDS:
-        plain = rock_physics_grid(models, profiles, quantity, False, length, *sizes)
-        smoothed = rock_physics_grid(models, profiles, quantity, True, length, *sizes)
+        plain = rock_physics_grid(models, rock_physics_columns, quantity, False, length, *sizes)
+        smoothed = rock_physics_grid(models, rock_physics_columns, quantity, True, length, *sizes)
         assert _same(product.rock_physics[quantity], plain)
         assert _same(product.rock_physics_smoothed[quantity], smoothed)
-    run = _copy(petro_line, tmp_path)
+    run = _copy(petro_profile, tmp_path)
     save_product(run, product)
     assert _same(load_product(run, PetroSections), product)
 
 
 def test_the_comparison_holds_the_model_each_windows_coverage_and_the_curves(
-    petro_line: Path, tmp_path: Path
+    petro_profile: Path, tmp_path: Path
 ) -> None:
-    units = window_folders(petro_line)
+    units = window_folders(petro_profile)
 
-    product = petro_comparison(petro_line, CARD)
+    product = petro_comparison(petro_profile, CARD)
 
     assert product.card is not None and product.card.name == GRAND_EST
     assert _same(product.card, CARD)
     assert product.coverage == {
-        unit: range_gaps(CARD, load_mode_0(petro_line / unit)) for unit in units
+        unit: range_gaps(CARD, load_mode_0(petro_profile / unit)) for unit in units
     }
-    assert _same(product.comparison, petro.comparison_grids(petro_line, units))
-    run = _copy(petro_line, tmp_path)
+    assert _same(product.comparison, petro.comparison_grids(petro_profile, units))
+    run = _copy(petro_profile, tmp_path)
     save_product(run, product)
     assert _same(load_product(run, PetroComparison), product)
 
 
-def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
-    line: Path, tmp_path: Path
+def test_a_profile_whose_soil_columns_all_failed_still_says_each_windows_coverage(
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     units = window_folders(run)
     # The third window's mode 0 from 30 Hz: past where the model needs a curve to start.
     folder = run / units[2]
@@ -532,8 +538,8 @@ def test_a_line_whose_soil_columns_all_failed_still_says_each_windows_coverage(
     assert loaded is not None and loaded.coverage == product.coverage
 
 
-def test_a_window_without_mode_0_has_no_coverage(line: Path, tmp_path: Path) -> None:
-    run = _copy(line, tmp_path)
+def test_a_window_without_mode_0_has_no_coverage(profile: Path, tmp_path: Path) -> None:
+    run = _copy(profile, tmp_path)
     units = window_folders(run)
     (run / units[1] / CURVES_FILE).unlink()
 
@@ -544,9 +550,9 @@ def test_a_window_without_mode_0_has_no_coverage(line: Path, tmp_path: Path) -> 
 
 
 def test_the_petro_figures_are_drawn_from_the_products_alone(
-    petro_line: Path, tmp_path: Path
+    petro_profile: Path, tmp_path: Path
 ) -> None:
-    sections, comparison = petro_sections(petro_line), petro_comparison(petro_line, CARD)
+    sections, comparison = petro_sections(petro_profile), petro_comparison(petro_profile, CARD)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
 
@@ -563,7 +569,7 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
     }
     assert all(path.name.startswith(RUN_FIGURE_PREFIXES) for path in elsewhere.iterdir())
     # One soil column left: the figures from before removed, none drawn.
-    run = _copy(petro_line, tmp_path)
+    run = _copy(petro_profile, tmp_path)
     save_petro_figures(run, sections)
     _set_aside(run / window_folders(run)[1], tmp_path / "aside", "petro_inversion")
     fewer = petro_sections(run)
@@ -573,24 +579,26 @@ def test_the_petro_figures_are_drawn_from_the_products_alone(
     assert not any(run.glob("PetroInversion_*.png"))
 
 
-def test_the_line_is_saved_once_until_its_windows_change(petro_line: Path, tmp_path: Path) -> None:
-    run = _copy(petro_line, tmp_path)
+def test_the_profile_is_saved_once_until_its_windows_change(
+    petro_profile: Path, tmp_path: Path
+) -> None:
+    run = _copy(petro_profile, tmp_path)
 
-    assert save_line(run, MODEL_DIR) == PRODUCTS
+    assert save_profile_products(run, MODEL_DIR) == PRODUCTS
 
-    assert save_line(run) == () and save_line(run, MODEL_DIR) == ()
+    assert save_profile_products(run) == () and save_profile_products(run, MODEL_DIR) == ()
     assert unsaved(run) == ()
 
 
-def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path: Path) -> None:
-    run = _copy(petro_line, tmp_path)
-    save_line(run, MODEL_DIR)
+def test_a_pick_saves_again_what_is_made_of_the_picks(petro_profile: Path, tmp_path: Path) -> None:
+    run = _copy(petro_profile, tmp_path)
+    save_profile_products(run, MODEL_DIR)
 
     # Picked again in the window not inverted.
     _picked_as(run / window_folders(run)[2], MODE_0)
 
     assert unsaved(run) == (PseudoSections, InversionComparisons, PetroComparison)
-    assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
+    assert save_profile_products(run) == (PseudoSections, InversionComparisons, PetroComparison)
     # With the model it was saved with.
     comparison = load_product(run, PetroComparison)
     assert comparison is not None and comparison.card is not None
@@ -598,35 +606,35 @@ def test_a_pick_saves_again_what_is_made_of_the_picks(petro_line: Path, tmp_path
 
 
 def test_a_soil_column_set_aside_then_put_back_is_saved_again_each_time(
-    petro_line: Path, tmp_path: Path
+    petro_profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(petro_line, tmp_path)
-    save_line(run, MODEL_DIR)
+    run = _copy(petro_profile, tmp_path)
+    save_profile_products(run, MODEL_DIR)
     unit = window_folders(run)[0]
 
     set_aside(run / unit, "petro_inversion")
 
     assert unsaved(run) == (PetroSections, PetroComparison)
-    assert save_line(run) == (PetroSections, PetroComparison)
+    assert save_profile_products(run) == (PetroSections, PetroComparison)
     fewer = load_product(run, PetroSections)
     assert fewer is not None and fewer.soils is None
-    # Put back as they were, their times kept: the line made of them again.
+    # Put back as they were, their times kept: the profile made of them again.
     (aside,) = (run / unit / REPLACED_FOLDER).iterdir()
     for path in aside.iterdir():
         shutil.move(path, run / unit / path.name)
     assert unsaved(run) == (PetroSections, PetroComparison)
-    assert save_line(run) == (PetroSections, PetroComparison)
+    assert save_profile_products(run) == (PetroSections, PetroComparison)
     again = load_product(run, PetroSections)
     assert again is not None and again.soils is not None
 
 
 def test_another_silex_model_saves_the_comparison_again(
-    petro_line: Path, site_model: Path, tmp_path: Path
+    petro_profile: Path, site_model: Path, tmp_path: Path
 ) -> None:
-    run = _copy(petro_line, tmp_path)
-    save_line(run, MODEL_DIR)
+    run = _copy(petro_profile, tmp_path)
+    save_profile_products(run, MODEL_DIR)
 
-    assert save_line(run, site_model) == (PetroComparison,)
+    assert save_profile_products(run, site_model) == (PetroComparison,)
 
     comparison = load_product(run, PetroComparison)
     # A site's own model, bundled nowhere: what it was trained on known, and so its coverage.
@@ -637,19 +645,19 @@ def test_another_silex_model_saves_the_comparison_again(
     }
     # Saved with it, the comparison is made again with it, its folder not given.
     _picked_as(run / window_folders(run)[2], MODE_0)
-    assert save_line(run) == (PseudoSections, InversionComparisons, PetroComparison)
+    assert save_profile_products(run) == (PseudoSections, InversionComparisons, PetroComparison)
     again = load_product(run, PetroComparison)
     assert again is not None and again.card is not None and again.card.name == "own_model"
 
 
 def test_a_model_that_is_refused_saves_nothing(
-    petro_line: Path, site_model: Path, tmp_path: Path
+    petro_profile: Path, site_model: Path, tmp_path: Path
 ) -> None:
-    run = _copy(petro_line, tmp_path)
+    run = _copy(petro_profile, tmp_path)
     (site_model / NETWORK_FILE).unlink()
 
     with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
-        save_line(run, site_model)
+        save_profile_products(run, site_model)
     with pytest.raises(ValueError, match=rf"{NETWORK_FILE} is missing"):
         measure_run(run, tmp_path / "records", site_model)
 
@@ -665,28 +673,28 @@ def _another_form(path: Path) -> None:
         path.write_text(json.dumps({**json.loads(path.read_bytes()), "gone": 1}), encoding="utf-8")
 
 
-def test_a_line_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
-    petro_line: Path, tmp_path: Path
+def test_a_profile_saved_in_a_form_this_sigpipe_cannot_read_is_saved_again(
+    petro_profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(petro_line, tmp_path)
-    save_line(run, MODEL_DIR)
+    run = _copy(petro_profile, tmp_path)
+    save_profile_products(run, MODEL_DIR)
 
     for kind in (PseudoSections, PetroComparison):
         _another_form(run / kind.FILE)
 
     assert unsaved(run) == (PseudoSections, PetroComparison)
     # As a pick saves it: the comparison's Silex model unknown, it waits for one.
-    assert save_line(run) == (PseudoSections,)
+    assert save_profile_products(run) == (PseudoSections,)
     # As the Measure job saves it, with the model.
-    assert save_line(run, MODEL_DIR) == (PetroComparison,)
+    assert save_profile_products(run, MODEL_DIR) == (PetroComparison,)
     assert unsaved(run) == ()
 
 
 def test_a_run_from_before_is_measured_into_its_products(
-    petro_line: Path, records_folder: Path, tmp_path: Path
+    petro_profile: Path, records_folder: Path, tmp_path: Path
 ) -> None:
-    run = _copy(petro_line, tmp_path)
-    save_line(run, MODEL_DIR)
+    run = _copy(petro_profile, tmp_path)
+    save_profile_products(run, MODEL_DIR)
     saved = {kind: load_product(run, kind) for kind in PRODUCTS}
     for kind in PRODUCTS:
         (run / kind.FILE).unlink()
@@ -700,19 +708,19 @@ def test_a_run_from_before_is_measured_into_its_products(
 
 
 def test_the_figures_of_the_products_saved_are_drawn_one_failing_left_out(
-    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     # No soil column: nothing of the Silex model to save.
-    saved = save_line(run)
+    saved = save_profile_products(run)
     assert saved == (PseudoSections, InversionSection, InversionComparisons)
 
     def fail(*_: object) -> None:
         raise RuntimeError("no figure")
 
-    monkeypatch.setattr(line_products, "save_section", fail)
+    monkeypatch.setattr(profile_products, "save_section", fail)
     with caplog.at_level(logging.ERROR):
-        save_line_figures(run, saved)
+        save_profile_figures(run, saved)
 
     assert (run / f"{PICKS_FIGURE_STEM}_rayleigh_0.png").exists()
     assert (run / f"{COMPARISON_STEM}_rayleigh_0.png").exists()
@@ -758,9 +766,9 @@ def _chains_as_pac_answered(folder: Path) -> Chains:
     )
 
 
-def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line: Path) -> None:
-    for unit in window_folders(line)[:2]:
-        folder = line / unit
+def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(profile: Path) -> None:
+    for unit in window_folders(profile)[:2]:
+        folder = profile / unit
 
         chains = load_chains(folder)
 
@@ -772,9 +780,9 @@ def test_a_windows_chains_are_saved_with_its_inversion_as_pac_answered_them(line
         )
 
 
-def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> None:
-    for unit in window_folders(line)[:2]:
-        folder = line / unit
+def test_an_inversions_report_says_where_each_series_samples_lie(profile: Path) -> None:
+    for unit in window_folders(profile)[:2]:
+        folder = profile / unit
         result = load_result(folder)
         assert reported(folder / RESULT_FILE) and result is not None
         report = ModelReport.load(report_path(folder / RESULT_FILE))
@@ -790,9 +798,9 @@ def test_an_inversions_report_says_where_each_series_samples_lie(line: Path) -> 
 
 
 def test_a_windows_chains_are_none_once_its_result_is_written_again(
-    line: Path, tmp_path: Path
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     folder = run / window_folders(run)[0]
     result = folder / RESULT_FILE
 
@@ -802,9 +810,9 @@ def test_a_windows_chains_are_none_once_its_result_is_written_again(
 
 
 def test_a_windows_chains_saved_in_a_form_this_sigpipe_cannot_read_are_measured_again(
-    line: Path, tmp_path: Path
+    profile: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     folder = run / window_folders(run)[0]
 
     _another_form(folder / CHAINS_FILE)
@@ -814,9 +822,9 @@ def test_a_windows_chains_saved_in_a_form_this_sigpipe_cannot_read_are_measured_
 
 
 def test_an_inversion_from_before_its_chains_is_measured_into_them(
-    line: Path, records_folder: Path, tmp_path: Path
+    profile: Path, records_folder: Path, tmp_path: Path
 ) -> None:
-    run = _copy(line, tmp_path)
+    run = _copy(profile, tmp_path)
     inverted = [run / unit for unit in window_folders(run)[:2]]
     saved = [load_chains(folder) for folder in inverted]
     assert unmeasured(run) == ()
@@ -831,15 +839,15 @@ def test_an_inversion_from_before_its_chains_is_measured_into_them(
 
 
 def test_a_product_that_cannot_be_read_is_left_out_of_the_figures(
-    line: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    profile: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    run = _copy(line, tmp_path)
-    saved = save_line(run)
+    run = _copy(profile, tmp_path)
+    saved = save_profile_products(run)
     (run / PseudoSections.FILE).write_text("{", encoding="utf-8")
 
     # Read as not saved, as one whose windows changed since.
     with caplog.at_level(logging.WARNING):
-        save_line_figures(run, saved)
+        save_profile_figures(run, saved)
 
     assert (
         not (run / f"{PICKS_FIGURE_STEM}_rayleigh_0.png").exists()
@@ -848,11 +856,11 @@ def test_a_product_that_cannot_be_read_is_left_out_of_the_figures(
     assert (run / f"{COMPARISON_STEM}_rayleigh_0.png").exists()
 
 
-def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
-    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_two_saves_at_once_leave_the_profile_made_of_the_last_pick(
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = _copy(line, tmp_path)
-    save_line(run)
+    run = _copy(profile, tmp_path)
+    save_profile_products(run)
     building, release = threading.Event(), threading.Event()
 
     def slow(run_folder: Path) -> PseudoSections:
@@ -862,14 +870,14 @@ def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
             release.wait(5)
         return made
 
-    monkeypatch.setattr(line_products, "pseudo_sections", slow)
+    monkeypatch.setattr(profile_products, "pseudo_sections", slow)
     _picked_as(run / window_folders(run)[2], MODE_1)
-    first = threading.Thread(target=save_line, args=(run,))
+    first = threading.Thread(target=save_profile_products, args=(run,))
     first.start()
     building.wait(5)
-    # Picked again while the first save makes the line of the picks before.
+    # Picked again while the first save makes the profile of the picks before.
     _picked_as(run / window_folders(run)[1], MODE_1)
-    second = threading.Thread(target=save_line, args=(run,))
+    second = threading.Thread(target=save_profile_products, args=(run,))
     second.start()
     second.join(timeout=0.5)  # one that does not wait for the first is done by now
     release.set()
@@ -880,32 +888,32 @@ def test_two_saves_at_once_leave_the_line_made_of_the_last_pick(
 
 
 def test_two_drawings_at_once_leave_the_figures_of_the_last_save(
-    line: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = _copy(line, tmp_path)
-    save_line(run)
+    run = _copy(profile, tmp_path)
+    save_profile_products(run)
     drawing, release = threading.Event(), threading.Event()
     drawn: list[PseudoSections] = []
 
     def draw(_: Path, product: PseudoSections) -> tuple[Path, ...]:
-        if not drawing.is_set():  # the first drawing, of the line before the second save
+        if not drawing.is_set():  # the first drawing, of the profile before the second save
             drawing.set()
             release.wait(5)
         drawn.append(product)
         return ()
 
-    monkeypatch.setattr(line_products, "save_picks_figures", draw)
-    first = threading.Thread(target=save_line_figures, args=(run, [PseudoSections]))
+    monkeypatch.setattr(profile_products, "save_picks_figures", draw)
+    first = threading.Thread(target=save_profile_figures, args=(run, [PseudoSections]))
     first.start()
     drawing.wait(5)
     _picked_as(run / window_folders(run)[2], MODE_1)
-    second = threading.Thread(target=save_line_figures, args=(run, save_line(run)))
+    second = threading.Thread(target=save_profile_figures, args=(run, save_profile_products(run)))
     second.start()
     second.join(timeout=0.5)  # one that does not wait for the first is done by now
     release.set()
     first.join()
     second.join()
 
-    # The figures drawn last are those of the line as saved last.
+    # The figures drawn last are those of the profile as saved last.
     saved = load_product(run, PseudoSections)
     assert saved is not None and drawn[-1].made_of == saved.made_of

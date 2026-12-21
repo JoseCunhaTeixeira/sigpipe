@@ -1,11 +1,11 @@
-"""Categories along the line, as PAC shows a petrophysical section's soils smoothed: each
-category's signed distance to its edges taken along the line as a velocity section's shear
+"""Categories along the profile, as PAC shows a petrophysical section's soils smoothed: each
+category's signed distance to its edges taken along the profile as a velocity section's shear
 velocities before its Gaussian, the largest winning."""
 
 import numpy as np
 
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_categories, smoothed_positions
-from sigpipe.algorithms.grounds.sections.velocity import along_line
+from sigpipe.algorithms.grounds.sections.velocity import along_profile
 
 WINDOW_POSITIONS_M = np.arange(6) * 1.5  # the windows' middles
 DEPTH_STEP_M = 0.1
@@ -33,7 +33,7 @@ def test_a_boundary_runs_straight_from_a_window_to_the_next() -> None:
     # middle, one window's depth or the other's.
     middle = np.argmin(np.abs(positions_m - 3.75))
     assert abs(_boundary(smoothed)[middle] - 5.5) <= 2 * DEPTH_STEP_M
-    # Down the line, deeper and deeper, never back up.
+    # Along the profile, deeper and deeper, never back up.
     assert np.all(np.diff(_boundary(smoothed)) >= 0)
 
 
@@ -68,7 +68,7 @@ def test_outside_the_columns_no_label() -> None:
     labels[5, 160:] = -1
     elevations_m = -DEPTHS_M
     max_depths_m = np.array([20.0] * 5 + [16.0])
-    frame = along_line(
+    frame = along_profile(
         WINDOW_POSITIONS_M, np.zeros(6), max_depths_m - DEPTH_STEP_M, elevations_m, 12.0
     )
 

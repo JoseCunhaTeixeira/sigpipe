@@ -508,7 +508,7 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     origin = Coordinate(x_m=0.0, y_m=0.0, z_m=0.0)
     model = ratio_column((5.0, 10.0, 0.0), (180.0, 350.0, 600.0), 1.77, position=origin)
     frequencies_hz = np.linspace(15.0, 60.0, 25)
-    line = LinearAcquisition(
+    profile = LinearAcquisition(
         source=origin,
         receivers=tuple(Coordinate(x_m=float(k), y_m=0.0, z_m=0.0) for k in range(24)),
     )
@@ -520,16 +520,16 @@ def test_a_curve_on_another_mode_of_the_model_is_found_on_it() -> None:
     curves = [
         DispersionCurve(
             frequencies_hz=frequencies_hz, velocities_m_per_s=mode_0, wave_type="rayleigh",
-            velocity_type="phase", mode=0, acquisition=line, position=line.mid_position_m, velocity_stds_m_per_s=0.03 * mode_0,
+            velocity_type="phase", mode=0, acquisition=profile, position=profile.mid_position_m, velocity_stds_m_per_s=0.03 * mode_0,
         ),
         DispersionCurve(
             frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
-            wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=line, position=line.mid_position_m,
+            wave_type="rayleigh", velocity_type="phase", mode=1, acquisition=profile, position=profile.mid_position_m,
             velocity_stds_m_per_s=0.03 * mode_1[known],
         ),
         DispersionCurve(
             frequencies_hz=frequencies_hz[known], velocities_m_per_s=mode_1[known],
-            wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=line, position=line.mid_position_m,
+            wave_type="rayleigh", velocity_type="phase", mode=2, acquisition=profile, position=profile.mid_position_m,
             velocity_stds_m_per_s=0.03 * mode_1[known],
         ),
     ]  # fmt: skip

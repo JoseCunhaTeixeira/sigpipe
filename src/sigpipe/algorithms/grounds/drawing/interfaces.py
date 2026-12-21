@@ -133,7 +133,7 @@ def interface_depths_m(drawing: Drawing, positions_m: np.ndarray) -> np.ndarray:
 def holds_points(
     shape: AnyShape, drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray
 ) -> np.ndarray:
-    """Whether `shape`, drawn on `drawing`, holds each point at `positions_m` (m along the line)
+    """Whether `shape`, drawn on `drawing`, holds each point at `positions_m` (m along the profile)
     and `depths_m` (m down; the two broadcast together), in the model's frame (the module says
     how): booleans, their broadcast shape."""
     return outline_holds(drawn_points_m(shape, drawing), drawing, positions_m, depths_m)
@@ -151,7 +151,7 @@ def outline_holds(
 
 
 def shape_intervals_m(shape: AnyShape, drawing: Drawing, position_m: float) -> np.ndarray:
-    """Where `shape`, drawn on `drawing`, holds the vertical at `position_m` (m along the line;
+    """Where `shape`, drawn on `drawing`, holds the vertical at `position_m` (m along the profile;
     past a side, at that side): (intervals, 2: their top and bottom depths, m), from the top."""
     crossings_m = outline_crossings_m(
         drawn_points_m(shape, drawing), drawing, np.array([position_m])
@@ -163,9 +163,9 @@ def shape_intervals_m(shape: AnyShape, drawing: Drawing, position_m: float) -> n
 def outline_crossings_m(
     outline_m: np.ndarray, drawing: Drawing, positions_m: np.ndarray
 ) -> np.ndarray:
-    """Where the verticals at `positions_m` (m along the line; past a side, at that side) cross the
-    closed outline `outline_m` (points, 2: x and depth; m): (positions, crossings) depths (m), each
-    row from the top, inf past its own."""
+    """Where the verticals at `positions_m` (m along the profile; past a side, at that side) cross
+    the closed outline `outline_m` (points, 2: x and depth; m): (positions, crossings) depths (m),
+    each row from the top, inf past its own."""
     start_m, end_m = drawing.span_m
     positions_m = np.clip(np.asarray(positions_m, dtype=float), start_m, end_m)
     x0_m, z0_m = outline_m.T

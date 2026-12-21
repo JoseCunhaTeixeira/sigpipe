@@ -10,7 +10,7 @@ from layered_grounds import ratio_column
 from pydantic import TypeAdapter, ValidationError
 
 from sigpipe.algorithms.inversion.dispersion.seismic.free_layers import resolve_free_layers
-from sigpipe.applications.line.inversion import RESULT_FILE
+from sigpipe.applications.profile.inversion import RESULT_FILE
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import DispersionCurve, VelocityType, WaveType

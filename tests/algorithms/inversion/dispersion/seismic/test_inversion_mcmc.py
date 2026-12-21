@@ -266,7 +266,7 @@ def test_the_parts_run_apart_make_the_same_inversion(
     linear_acquisition: LinearAcquisition, layering: str
 ) -> None:
     # The free layering's chains a part each, the fixed layering's chains one (DREAM's propose
-    # from each other's states). Run in any order, as a line's workers run them, their outputs
+    # from each other's states). Run in any order, as a profile's workers run them, their outputs
     # handed back in the parts' order: inversion_mcmc's inversion for the same seed.
     prior = FIXED if layering == "fixed" else FreeLayers()
     sampling = Sampling(iteration_count=3_000, chain_count=3)
@@ -295,7 +295,7 @@ def test_a_deep_windows_kept_models_are_read_a_block_at_a_time(
     linear_acquisition: LinearAcquisition, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The kept models' Vs on the 1 cm grid, models x depths, under a deep bottom: picks 2.5 km
-    # long put a line's at 1.8 km, 5_000 models on 180_000 cells, GBs read whole, which ran six
+    # long put a profile's at 1.8 km, 5_000 models on 180_000 cells, GBs read whole, which ran six
     # workers out of memory. Here 120 models on a 100 m bottom's 10_000 cells: read
     # MAX_READ_VALUE_COUNT values at a time, the inversion read whole, never holding one
     # models x depths array.

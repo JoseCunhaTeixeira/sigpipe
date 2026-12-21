@@ -1,4 +1,4 @@
-"""The place at a depth below a ground's surface at a position along the line
+"""The place at a depth below a ground's surface at a position along the profile
 (coordinate_at_depth), and how deep a place lies below it (depth_below_surface)."""
 
 import numpy as np
@@ -12,7 +12,7 @@ from sigpipe.objects.grounds.velocity_model import VelocityGrid
 
 
 def _sloping() -> VelocityGrid:
-    """Two layers under a surface falling a twentieth along the line from 1 m down."""
+    """Two layers under a surface falling a twentieth along the profile from 1 m down."""
     positions_m = np.arange(-20.0, 41.0)
     grid = ground_grid(SOFT, positions_m, 0.25, 20.0)
     surface_m = -1.0 - 0.05 * positions_m

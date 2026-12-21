@@ -1,4 +1,4 @@
-"""A worked example: a passive line's records cut into segments, whitened, correlated with the
+"""A worked example: a passive profile's records cut into segments, whitened, correlated with the
 first receiver and stacked, then imaged and its mode 0 picked; each step's settings named as its
 function takes them, the pipeline written as YAML beside what it made."""
 
@@ -28,7 +28,7 @@ data_folder = Path("/path/to/data/dir/")
 file_paths = [data_folder / f"file{number}.data" for number in range(1, 5)]
 saving_folder = Path("/path/to/saving/dir/")
 
-# The line's 7 receivers, 1 m apart; a passive record's source stands at the first.
+# The profile's 7 receivers, 1 m apart; a passive record's source stands at the first.
 receivers = tuple(Coordinate(x_m=x, y_m=0, z_m=0) for x in range(7))
 acquisition = LinearAcquisition(source=receivers[0], receivers=receivers)
 

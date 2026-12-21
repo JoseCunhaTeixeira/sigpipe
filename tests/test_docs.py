@@ -1,11 +1,11 @@
 """The docs' code, run as written, so that it says what the code does.
 
-- The README's Python blocks, in order, in a folder that holds what they read: a passive line's
-  four records (records/, the pipeline's block), and an active profile with a line's processing
-  (data/records/active_p1 and active.yaml, the line's block), whose chains sample less than
+- The README's Python blocks, in order, in a folder that holds what they read: a passive profile's
+  four records (records/, the pipeline's block), and an active profile with a profile's processing
+  (data/records/active_p1 and active.yaml, the profile's block), whose chains sample less than
   Sampling's defaults ask (CHEAP_SAMPLING), so that it runs in seconds.
-- The SPECFEM2D guide's line (docs/specfem2d.md): its file gives every key of each section, and
-  its Python block makes it, SPECFEM2D's seismograms the stub's (conftest's specfem_runs)."""
+- The SPECFEM2D guide's profile (docs/specfem2d.md): its file gives every key of each section, and
+  its Python block models it, SPECFEM2D's seismograms the stub's (conftest's specfem_runs)."""
 
 import re
 import shutil
@@ -18,13 +18,13 @@ from layered_grounds import layered
 
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
 from sigpipe.algorithms.forward.waveform.fullwave.runs import Run
-from sigpipe.applications.line.folder import list_runs
-from sigpipe.applications.line.inversion import RESULT_FILE, SECTION_FIGURE
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
-from sigpipe.applications.line.modeling import (
+from sigpipe.applications.profile.folder import list_runs
+from sigpipe.applications.profile.inversion import RESULT_FILE, SECTION_FIGURE
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RunManifest
+from sigpipe.applications.profile.modeling import (
     ColumnGround,
-    LineDescription,
-    LineNoise,
+    ProfileDescription,
+    ProfileNoise,
     Receivers,
     Recording,
     Shots,
@@ -45,7 +45,7 @@ SPECFEM2D_GUIDE = ROOT / "docs" / "specfem2d.md"
 PROCESSINGS = Path(__file__).parent / "processings"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 YAML_BLOCK = re.compile(r"^```yaml\n(.*?)^```$", re.DOTALL | re.MULTILINE)
-# The line's chains: 2 of 2_000 iterations, not 5 of 200_000.
+# The profile's chains: 2 of 2_000 iterations, not 5 of 200_000.
 CHEAP_SAMPLING = "Sampling(iteration_count=2_000, chain_count=2)"
 
 # The passive records: 7 receivers, 20 ms of noise at 1 MHz (MiniSEED's times hold microseconds).
@@ -139,7 +139,8 @@ def test_the_readmes_python_blocks_run_as_written(
         "DispersionCurves_0000.json",
         "DispersionCurves_0000.png",
     ]
-    # The line's block: a run whose two windows were picked and inverted, and the line's section.
+    # The profile's block: a run whose two windows were picked and inverted, and the profile's
+    # section.
     processing_folder = tmp_path / "data" / "processing"
     (run,) = list_runs(processing_folder)
     run_folder = processing_folder / run
@@ -150,37 +151,37 @@ def test_the_readmes_python_blocks_run_as_written(
     assert (run_folder / SECTION_FIGURE).exists()
 
 
-# A line description's sections, each the model its keys are.
+# A profile description's sections, each the model its keys are.
 SECTIONS: dict[str, type[Model]] = {
     "ground": ColumnGround,
     "receivers": Receivers,
     "shots": Shots,
     "record": Recording,
     "source": ShotSource,
-    "noise": LineNoise,
+    "noise": ProfileNoise,
     "specfem2d": Specfem2D,
 }
 
 
-def test_the_specfem2d_guides_line_gives_every_key_and_is_made_as_written(
+def test_the_specfem2d_guides_profile_gives_every_key_and_is_modeled_as_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, specfem_runs: list[Run]
 ) -> None:
     guide = SPECFEM2D_GUIDE.read_text(encoding="utf-8")
-    (line_file,) = YAML_BLOCK.findall(guide)
+    (profile_file,) = YAML_BLOCK.findall(guide)
     (block,) = PYTHON_BLOCK.findall(guide)
     # Its calls guarded, as a script's must be: their meshing's worker processes import it again.
     assert 'if __name__ == "__main__":' in block
-    keys = yaml.safe_load(line_file)
-    assert set(keys) == set(LineDescription.model_fields)
+    keys = yaml.safe_load(profile_file)
+    assert set(keys) == set(ProfileDescription.model_fields)
     assert {name: set(keys[name]) for name in SECTIONS} == {
         name: set(model.model_fields) for name, model in SECTIONS.items()
     }
 
-    (tmp_path / "line.yaml").write_text(line_file, encoding="utf-8")
+    (tmp_path / "profile.yaml").write_text(profile_file, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     exec(compile(block, "docs/specfem2d.md", "exec"), {"__name__": "__main__"})
 
-    profile = read_profile(tmp_path / "lines" / "my_line")
+    profile = read_profile(tmp_path / "profiles" / "my_profile")
     assert len(profile.receivers) == keys["receivers"]["count"]
     assert len(profile.records) == 2  # the two end shots
     assert specfem_runs  # SPECFEM2D asked

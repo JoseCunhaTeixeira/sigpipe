@@ -1,4 +1,4 @@
-"""The classes of a line on Model: a run's manifest, its line's processing and its profile
+"""The classes of a profile's run on Model: its manifest, its profile's processing and the profile
 refuse keys they don't know (the script for people converts older runs); a run's files from
 before its objects saved their own read as absent."""
 
@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from synthetic import line_processing
+from synthetic import profile_processing
 
-from sigpipe.applications.line.inversion import is_inverted, load_result
-from sigpipe.applications.line.manifest import RunManifest
-from sigpipe.applications.line.petro import load_petro_model, load_rock_physics
-from sigpipe.applications.line.processing import LineProcessing
+from sigpipe.applications.profile.inversion import is_inverted, load_result
+from sigpipe.applications.profile.manifest import RunManifest
+from sigpipe.applications.profile.petro import load_petro_model, load_rock_physics
+from sigpipe.applications.profile.processing import ProfileProcessing
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind, Record
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.inversion.inversion import MODEL_NAMES
@@ -32,7 +32,7 @@ def _record(name: str, source: float) -> Record:
 
 def _manifest() -> RunManifest:
     profile = Profile(
-        name="line",
+        name="profile",
         kind=ProfileKind.ACTIVE,
         records=(_record("1.dat", -1.0), _record("2.dat", 10.0)),
         receivers=tuple(Coordinate(x_m=float(x), y_m=0.0, z_m=0.0) for x in range(10)),
@@ -42,7 +42,7 @@ def _manifest() -> RunManifest:
     return RunManifest(
         run_id="run",
         profile=profile,
-        processing=line_processing("active"),
+        processing=profile_processing("active"),
         versions={"sigpipe": "0"},
         started_at=moment,
         finished_at=moment,
@@ -65,10 +65,10 @@ def test_a_manifest_refuses_keys_it_does_not_know() -> None:
         RunManifest.model_validate_json(json.dumps(manifest))
 
 
-def test_a_line_processing_refuses_keys_it_does_not_know() -> None:
-    values = line_processing("active").model_dump() | {"filtering": {"method": "iir"}}
+def test_a_profile_processing_refuses_keys_it_does_not_know() -> None:
+    values = profile_processing("active").model_dump() | {"filtering": {"method": "iir"}}
     with pytest.raises(ValidationError, match="filtering"):
-        LineProcessing.model_validate(values)
+        ProfileProcessing.model_validate(values)
 
 
 def test_profiles_refuse_unknown_keys() -> None:

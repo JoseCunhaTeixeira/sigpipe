@@ -1,6 +1,6 @@
 """Synthetic profiles for the MASW layer, written as PAC keeps them: records (MiniSEED here), a
-receiver_positions.yaml, and for shots a source_positions.yaml; a line's processing in the
-tests' windows, its steps changed, and run on them as PAC runs a line."""
+receiver_positions.yaml, and for shots a source_positions.yaml; a profile's processing in the
+tests' windows, its steps changed, and run on them as PAC runs a profile."""
 
 import threading
 from pathlib import Path
@@ -10,9 +10,9 @@ import yaml
 from obspy import Stream as ObspyStream
 from obspy import Trace, UTCDateTime
 
-from sigpipe.applications.line.manifest import RunManifest
-from sigpipe.applications.line.processing import LineProcessing
-from sigpipe.applications.line.runner import run_line
+from sigpipe.applications.profile.manifest import RunManifest
+from sigpipe.applications.profile.processing import ProfileProcessing
+from sigpipe.applications.profile.runner import run_profile
 from sigpipe.io.profile_folder import read_profile
 from sigpipe.objects.acquisition.window import Windowing
 from sigpipe.pipelines.pipeline import Pipeline
@@ -26,7 +26,7 @@ N_RECEIVERS = 12
 SPACING_M = 1.0  # m
 VELOCITY_M_PER_S = 200.0  # m/s, the surface wave of the shots
 FREQUENCY_HZ = 20.0  # Hz, the wavelet's center
-SOURCES = {"1.mseed": -2.0, "2.mseed": 13.0}  # m, before the line and past it
+SOURCES = {"1.mseed": -2.0, "2.mseed": 13.0}  # m, before the profile and past it
 
 
 def _write(path: Path, xt: np.ndarray) -> None:
@@ -68,8 +68,8 @@ def _shot(source_x: float, rng: np.random.Generator) -> np.ndarray:
 
 
 def _ambient(rng: np.random.Generator) -> np.ndarray:
-    """4 s of ambient noise: the wavelet sent off at random times from beyond the line's start, as
-    traffic at its end makes, its waves running one way (each segment's f-k ratio -0.29 to -0.36
+    """4 s of ambient noise: the wavelet sent off at random times from beyond the profile's start,
+    as traffic at its end makes, its waves running one way (each segment's f-k ratio -0.29 to -0.36
     in the tests' windows), over weak noise."""
     times_s = np.arange(int(4 * SAMPLING_FREQUENCY_HZ)) / SAMPLING_FREQUENCY_HZ
     xt = rng.standard_normal((N_RECEIVERS, times_s.size)) * 0.01
@@ -102,16 +102,16 @@ def write_profiles(root: Path) -> None:
 
 # The tests' windows: 6 receivers every 3, three windows on the 12 receivers.
 WINDOWING = Windowing(receiver_count=6, receiver_step=3)
-# The tests' line processings, a YAML file a mode: <mode>.yaml.
+# The tests' profile processings, a YAML file a mode: <mode>.yaml.
 PROCESSINGS = Path(__file__).parent / "processings"
 
 
-def line_processing(mode: str) -> LineProcessing:
+def profile_processing(mode: str) -> ProfileProcessing:
     """The tests' processing of `mode`, in the tests' windows."""
-    return LineProcessing.load(PROCESSINGS / f"{mode}.yaml").replace(windowing=WINDOWING)
+    return ProfileProcessing.load(PROCESSINGS / f"{mode}.yaml").replace(windowing=WINDOWING)
 
 
-def with_records(processing: LineProcessing, *steps: Step) -> LineProcessing:
+def with_records(processing: ProfileProcessing, *steps: Step) -> ProfileProcessing:
     """`processing` with `steps` among its records' steps, as a muting adds them: a Shift first,
     the others after the detrending, before Save."""
     kept = processing.records.steps
@@ -122,7 +122,9 @@ def with_records(processing: LineProcessing, *steps: Step) -> LineProcessing:
     return processing.replace(records=records)
 
 
-def with_step(processing: LineProcessing, kind: type[Step], **changes: object) -> LineProcessing:
+def with_step(
+    processing: ProfileProcessing, kind: type[Step], **changes: object
+) -> ProfileProcessing:
     """`processing` with its steps of `kind` changed by `changes`."""
 
     def changed(pipeline: Pipeline) -> Pipeline:
@@ -138,19 +140,19 @@ def with_step(processing: LineProcessing, kind: type[Step], **changes: object) -
     )
 
 
-def run_synthetic_line(
+def run_synthetic_profile(
     records_folder: Path,
     processing_folder: Path,
     name: str,
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     *,
     workers: int = 2,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> RunManifest:
     """`processing` run on profile `name` of `records_folder` into `processing_folder`, on `workers`
-    processes, as PAC runs a line."""
-    return run_line(
+    processes, as PAC runs a profile."""
+    return run_profile(
         processing,
         read_profile(records_folder / name),
         records_folder / name,

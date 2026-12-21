@@ -1,4 +1,4 @@
-"""A line's windows: the windowing that builds them, a window naming its records, with an
+"""A profile's windows: the windowing that builds them, a window naming its records, with an
 acquisition a record, written as JSON by Model, and what a run leaves out."""
 
 import json
@@ -49,7 +49,7 @@ def test_a_window_refuses_acquisitions_or_receivers_not_one_a_record() -> None:
 
 
 def test_a_window_and_exclusions_refuse_an_unknown_key() -> None:
-    old = _window().model_dump(mode="json") | {"selected_files": ["/data/line/a.dat"]}
+    old = _window().model_dump(mode="json") | {"selected_files": ["/data/profile/a.dat"]}
     with pytest.raises(ValidationError, match="selected_files"):
         Window.model_validate(old)
     with pytest.raises(ValidationError, match="files"):

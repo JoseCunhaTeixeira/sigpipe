@@ -101,7 +101,7 @@ class CorrelateCross(Step):
 
 class CorrelateActiveShot(Step):
     """Each shot's gather correlated on its receiver nearest the shot, on its true geometry
-    (correlate_active_shot); a shot inside the line gives none."""
+    (correlate_active_shot); a shot inside the profile gives none."""
 
     TAKES = Stream
 

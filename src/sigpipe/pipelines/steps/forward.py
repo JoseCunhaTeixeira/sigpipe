@@ -1,5 +1,5 @@
 """The steps of sigpipe.algorithms.forward: SPECFEM2D's shots (FullWaveShots: sigpipe's one waveform
-forward model, active shots only), what a line adds to its records (white noise, bursts, bad
+forward model, active shots only), what a profile adds to its records (white noise, bursts, bad
 traces), and a column's curve of one mode."""
 
 from collections.abc import Sequence
@@ -119,7 +119,7 @@ class FullWaveShots(Step):
     quality factor), at its time in its record (`shot_times_s`, one an acquisition), the records
     the ground's `quantity`, from `wavelet`'s force, `duration_s` (s) long at
     `sampling_frequency_hz` (Hz) (algorithms.forward.waveform.fullwave.shots.full_wave_shots). The
-    acquisitions share their receivers, as a line's do; its source and each receiver stand at
+    acquisitions share their receivers, as a profile's do; its source and each receiver stand at
     their places' depths below the ground's surface (ValueError for a place above it); a receiver
     at the source's point is left out of its record. Its runs take the workers, tell the progress
     and hear the stop its caller set (sigpipe.running.tasks.running). The runs' waves, which

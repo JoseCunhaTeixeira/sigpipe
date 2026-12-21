@@ -1,5 +1,5 @@
-"""A line's runs meshed and checked (fullwave.checks): what each check found, whether it holds,
-warns or fails and in which shots; what the making takes and how much faster the other meshing
+"""A profile's runs meshed and checked (fullwave.checks): what each check found, whether it holds,
+warns or fails and in which shots; what the modeling takes and how much faster the other meshing
 would run it; and a shot's mesh, the one its run meshes."""
 
 import re
@@ -9,24 +9,24 @@ from typing import Literal
 
 import numpy as np
 import pytest
-from described_lines import BASE, changed
+from described_profiles import BASE, changed
 from layered_grounds import layered
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.forward.waveform.fullwave import checks
 from sigpipe.algorithms.forward.waveform.fullwave.checks import (
     ELEMENT_STEP_COSTS_S,
-    LONG_MAKING_S,
+    LONG_MODELING_S,
     check_shots,
     grid_check,
-    making_time_check,
+    modeling_time_check,
     other_meshing_speedup,
     run_cost_s,
     runs_checks,
     shot_mesh,
     shots_text,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, making_time, mesh_files
+from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files, modeling_time
 from sigpipe.algorithms.forward.waveform.fullwave.shots import meshed_runs, shot_runs
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.drawing.interfaces import axes
@@ -36,19 +36,19 @@ from sigpipe.algorithms.grounds.drawing.picture import (
     painted,
 )
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.applications.line.modeling import (
+from sigpipe.applications.profile.modeling import (
     ChangingGround,
     ColumnGround,
-    model_line,
+    model_profile,
     receiver_depths_m,
     receiver_positions_m,
     shot_depths_m,
     shot_positions_m,
 )
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.checks import Check, LineCheck
+from sigpipe.objects.forward.checks import Check, ProfileCheck
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
-from sigpipe.objects.forward.modeling import MakingRound, MakingTime, Specfem2D
+from sigpipe.objects.forward.modeling import ModelingRound, ModelingTime, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.drawing import (
     Circle,
@@ -58,7 +58,7 @@ from sigpipe.objects.grounds.drawing import (
     Layer,
     ModeledGround,
 )
-from sigpipe.objects.grounds.ground import GridFile, LateralChange, LineGround
+from sigpipe.objects.grounds.ground import GridFile, LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import Elastic
 from sigpipe.running.tasks import ProgressCallback
 
@@ -75,7 +75,7 @@ THICKER = layered(
     densities_kg_per_m3=(1_800.0, 2_000.0),
 )
 WAVELET = BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0)
-LINE = changed(
+PROFILE = changed(
     BASE,
     ground=ColumnGround(column=LAYER),
     shots__every=6,
@@ -88,13 +88,13 @@ NAMES = ["Mesh resolution", "Element shapes", "Time step", "Edges"]
 
 
 def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
-    """The mesh of LINE's shot 1 on `ground`, run by `settings`."""
+    """The mesh of PROFILE's shot 1 on `ground`, run by `settings`."""
     return shot_mesh(
         ground,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
+        shot_positions_m(PROFILE),
+        shot_depths_m(PROFILE),
+        receiver_positions_m(PROFILE.receivers),
+        receiver_depths_m(PROFILE.receivers),
         WAVELET,
         settings,
         1,
@@ -102,13 +102,13 @@ def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
 
 
 def runs_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> list[MeshedRun]:
-    """LINE's runs on `ground`, meshed by `settings` as its making meshes them."""
+    """PROFILE's runs on `ground`, meshed by `settings` as its modeling meshes them."""
     plans, run_rows = shot_runs(
         ground,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        np.asarray(receiver_positions_m(LINE.receivers)),
-        np.asarray(receiver_depths_m(LINE.receivers)),
+        shot_positions_m(PROFILE),
+        shot_depths_m(PROFILE),
+        np.asarray(receiver_positions_m(PROFILE.receivers)),
+        np.asarray(receiver_depths_m(PROFILE.receivers)),
         settings,
     )
     return meshed_runs(plans, run_rows, WAVELET, settings)
@@ -117,7 +117,7 @@ def runs_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> list[MeshedRu
 def checks_of(
     settings: Specfem2D, meshed: list[MeshedRun] | None = None
 ) -> tuple[Check, Check, Check, Check]:
-    """The checks of LINE's runs (`meshed`, else meshed by `settings`) run by `settings`."""
+    """The checks of PROFILE's runs (`meshed`, else meshed by `settings`) run by `settings`."""
     return runs_checks(runs_of(settings) if meshed is None else meshed, WAVELET, settings)
 
 
@@ -165,7 +165,7 @@ def _lens_ground() -> DrawnGround:
 
 @pytest.fixture(scope="module")
 def coarse_lens() -> list[MeshedRun]:
-    """LINE's runs on _lens_ground, a run a shot, meshed with 2 points per wavelength."""
+    """PROFILE's runs on _lens_ground, a run a shot, meshed with 2 points per wavelength."""
     return runs_of(PLANE_STRAIN.replace(points_per_wavelength=2.0), _lens_ground())
 
 
@@ -177,29 +177,29 @@ def test_a_shots_mesh_is_the_one_its_run_meshes(
     # is run once, its mesh holding every shot's distances.
     settings = Specfem2D(geometry=geometry, source_type="vertical")
     if geometry == "plane_strain":
-        ground = LineGround(
+        ground = ProfileGround(
             change=LateralChange.FAULT,
             left=LAYER,
             right=THICKER,
             change_start_m=6.5,
             change_end_m=6.5,
         )
-        line = LINE.replace(ground=ChangingGround(ground=ground), specfem2d=settings)
+        profile = PROFILE.replace(ground=ChangingGround(ground=ground), specfem2d=settings)
     else:
         ground = LAYER
-        line = LINE.replace(specfem2d=settings)
-    model_line(line, workers=1)
-    positions_m = shot_positions_m(line)
-    stations_m = receiver_positions_m(line.receivers)
+        profile = PROFILE.replace(specfem2d=settings)
+    model_profile(profile, workers=1)
+    positions_m = shot_positions_m(profile)
+    stations_m = receiver_positions_m(profile.receivers)
     meshes = [
         shot_mesh(
             ground,
             positions_m,
-            shot_depths_m(line),
+            shot_depths_m(profile),
             stations_m,
-            receiver_depths_m(line.receivers),
+            receiver_depths_m(profile.receivers),
             WAVELET,
-            line.specfem2d,
+            profile.specfem2d,
             shot,
         )
         for shot in range(len(positions_m))
@@ -211,7 +211,7 @@ def test_a_shots_mesh_is_the_one_its_run_meshes(
         assert files == {name: run.files[name] for name in files}
 
 
-def test_a_layered_lines_runs_hold_their_checks() -> None:
+def test_a_layered_profiles_runs_hold_their_checks() -> None:
     found = checks_of(PLANE_STRAIN)
     assert [check.name for check in found] == NAMES
     assert all(check.verdict == "holds" and check.shot_indices == () for check in found), found
@@ -331,7 +331,7 @@ def test_the_element_shapes_check_says_the_problem_and_its_shots() -> None:
 
     shapes = checks_of(PLANE_STRAIN, bowed)[1]
 
-    # LINE's ground the same all along: one run makes its three shots.
+    # PROFILE's ground the same all along: one run models its three shots.
     assert shapes.verdict == "fails" and shapes.shot_indices == (0, 1, 2)
     found = re.fullmatch(
         r"In shots 1, 2 and 3, (\d+) elements? (is|are) folded( and \d+ elements? (has|have) a "
@@ -382,39 +382,44 @@ def test_a_runs_cost_counts_its_c_pml_elements_and_its_attenuation_at_their_own_
     )
 
 
-def making(
+def modeling(
     duration_s: float, run_count: int = 13, kept_count: int = 0, cores: int = 11
-) -> MakingTime:
-    """A making of `run_count` runs (`kept_count` kept) on `cores` lasting `duration_s` (s): its
+) -> ModelingTime:
+    """A modeling of `run_count` runs (`kept_count` kept) on `cores` lasting `duration_s` (s): its
     meshing a tenth of it, its one round the rest."""
     rounds = (
-        [MakingRound(processes=(1,) * cores, round_count=1, start_s=0.0, step_s=0.9 * duration_s, step_count=1)]
+        [
+            ModelingRound(
+                processes=(1,) * cores, round_count=1, start_s=0.0, step_s=0.9 * duration_s,
+                step_count=1,
+            )
+        ]
         if run_count
         else []
     )  # fmt: skip
-    return making_time(
+    return modeling_time(
         cores, run_count, kept_count, rounds, 0.1 * duration_s if run_count else duration_s
     )
 
 
-def test_the_time_to_make_warns_past_an_hour() -> None:
-    assert pytest.approx(3_600.0) == LONG_MAKING_S
-    short = making_time_check(making(1_800.0), None)
+def test_the_time_to_model_warns_past_an_hour() -> None:
+    assert pytest.approx(3_600.0) == LONG_MODELING_S
+    short = modeling_time_check(modeling(1_800.0), None)
     assert (short.name, short.verdict, short.shot_indices) == ("Time to model", "holds", ())
     assert short.found == "About 30 min on 11 cores."
-    long = making_time_check(making(7_200.0), ("rows", 3.04))
+    long = modeling_time_check(modeling(7_200.0), ("rows", 3.04))
     assert long.verdict == "warns"
     assert long.found == (
         "About 2.0 h on 11 cores. Meshed in rows, each run would be about 3.0 times faster."
     )
-    assert making_time_check(making(7_200.0), None).found == "About 2.0 h on 11 cores."
-    days = making_time_check(making(3.9 * 86_400.0, cores=1), None)
+    assert modeling_time_check(modeling(7_200.0), None).found == "About 2.0 h on 11 cores."
+    days = modeling_time_check(modeling(3.9 * 86_400.0, cores=1), None)
     assert days.found == "About 3.9 days on one core."
-    kept = making_time_check(making(600.0, run_count=3, kept_count=2), None)
+    kept = modeling_time_check(modeling(600.0, run_count=3, kept_count=2), None)
     assert kept.found == (
         "About 10 min on 11 cores. 2 of 5 runs are already modeled, so the time covers only the rest."
     )
-    nothing = making_time_check(making(3.0, run_count=0, kept_count=5), None)
+    nothing = modeling_time_check(modeling(3.0, run_count=0, kept_count=5), None)
     assert (nothing.verdict, nothing.found) == (
         "holds",
         "Nothing to run: every shot is already modeled.",
@@ -424,10 +429,10 @@ def test_the_time_to_make_warns_past_an_hour() -> None:
 def test_the_other_meshing_is_told_where_it_runs_faster() -> None:
     plans, _ = shot_runs(
         LAYER,
-        shot_positions_m(LINE),
-        shot_depths_m(LINE),
-        np.asarray(receiver_positions_m(LINE.receivers)),
-        np.asarray(receiver_depths_m(LINE.receivers)),
+        shot_positions_m(PROFILE),
+        shot_depths_m(PROFILE),
+        np.asarray(receiver_positions_m(PROFILE.receivers)),
+        np.asarray(receiver_depths_m(PROFILE.receivers)),
         PLANE_STRAIN,
     )
     told = {
@@ -445,8 +450,9 @@ def test_the_other_meshing_is_told_where_it_runs_faster() -> None:
     # Rows cannot mesh a lens's closed boundary; an axisymmetric run is meshed free-form alone.
     lens = _lens_ground()
     lens_plans, _ = shot_runs(
-        lens, shot_positions_m(LINE), shot_depths_m(LINE),
-        np.asarray(receiver_positions_m(LINE.receivers)), np.asarray(receiver_depths_m(LINE.receivers)),
+        lens, shot_positions_m(PROFILE), shot_depths_m(PROFILE),
+        np.asarray(receiver_positions_m(PROFILE.receivers)),
+        np.asarray(receiver_depths_m(PROFILE.receivers)),
         PLANE_STRAIN,
     )  # fmt: skip
     assert (
@@ -461,7 +467,7 @@ def test_the_other_meshing_is_told_where_it_runs_faster() -> None:
     )
 
 
-def test_a_lines_check_meshes_its_runs_checks_them_and_times_them(
+def test_a_profiles_check_meshes_its_runs_checks_them_and_times_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tried: list[list[Run]] = []
@@ -471,29 +477,30 @@ def test_a_lines_check_meshes_its_runs_checks_them_and_times_them(
         workers: int = 1,
         on_progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,  # noqa: ARG001
-    ) -> MakingTime:
+    ) -> ModelingTime:
         tried.append(runs)
         if on_progress is not None:
             on_progress(0, 1)
             on_progress(1, 1)
-        return making_time(workers, len(runs), 0, [])
+        return modeling_time(workers, len(runs), 0, [])
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
     seen: list[tuple[int, int]] = []
     places = (
-        shot_positions_m(LINE), shot_depths_m(LINE), np.asarray(receiver_positions_m(LINE.receivers)),
-        np.asarray(receiver_depths_m(LINE.receivers)), 1_000.0, 0.5, WAVELET, None,
+        shot_positions_m(PROFILE), shot_depths_m(PROFILE),
+        np.asarray(receiver_positions_m(PROFILE.receivers)),
+        np.asarray(receiver_depths_m(PROFILE.receivers)), 1_000.0, 0.5, WAVELET, None,
     )  # fmt: skip
     lens = _lens_ground()
 
-    line = check_shots(
+    profile = check_shots(
         lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=2,
         on_progress=lambda done, total: seen.append((done, total)),
     )  # fmt: skip
 
-    assert [check.name for check in line.checks] == [*NAMES, "Time to model"]
-    assert line.making_time is not None and line.making_time.run_count == 3
-    assert line.making_time.preparing_s > 0.0
+    assert [check.name for check in profile.checks] == [*NAMES, "Time to model"]
+    assert profile.modeling_time is not None and profile.modeling_time.run_count == 3
+    assert profile.modeling_time.preparing_s > 0.0
     assert len(tried) == 1 and len(tried[0]) == 3
     assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
 
@@ -503,20 +510,20 @@ def test_a_lines_check_meshes_its_runs_checks_them_and_times_them(
         lens, *places, PLANE_STRAIN, quantity="displacement", timed=False, workers=2,
         on_progress=lambda done, total: seen.append((done, total)),
     )  # fmt: skip
-    assert untimed == LineCheck(checks=line.checks[:4], making_time=None)
+    assert untimed == ProfileCheck(checks=profile.checks[:4], modeling_time=None)
     assert len(tried) == 1 and seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
 
-    # A time step over a run's stable limit: the runs could not be made, the making not tried.
+    # A time step over a run's stable limit: the runs could not be modeled, the modeling not tried.
     limit_s = min(run.mesh.max_time_step_s for run in runs_of(PLANE_STRAIN, lens))
     unstable = check_shots(
         lens, *places, PLANE_STRAIN.replace(time_step_s=2 * limit_s), quantity="displacement",
         timed=True, workers=1,
     )  # fmt: skip
-    assert unstable.making_time is None and len(tried) == 1
+    assert unstable.modeling_time is None and len(tried) == 1
     time_step = unstable.checks[2]
     assert (time_step.name, time_step.verdict) == ("Time step", "fails")
     # the same meshes: the other checks as they were
-    assert unstable.checks[:2] + unstable.checks[3:] == line.checks[:2] + line.checks[3:4]
+    assert unstable.checks[:2] + unstable.checks[3:] == profile.checks[:2] + profile.checks[3:4]
     with pytest.raises(ValueError, match=re.escape("workers must be at least 1. Got 0.")):
         check_shots(lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
 
@@ -549,7 +556,7 @@ def test_a_check_is_a_name_what_it_found_its_verdict_and_its_shots() -> None:
         "verdict": "fails",
         "shot_indices": (2,),
     }
-    assert LineCheck(checks=(check,), making_time=None).model_dump() == {
+    assert ProfileCheck(checks=(check,), modeling_time=None).model_dump() == {
         "checks": (check.model_dump(),),
-        "making_time": None,
+        "modeling_time": None,
     }

@@ -1,17 +1,17 @@
-"""The tests' grounds: a column of elastic layers written as tuples at a position along a line
+"""The tests' grounds: a column of elastic layers written as tuples at a position along a profile
 (layered), a column of shear velocities whose compressional ones follow by a ratio and whose
 densities are not known, as the inversion's (ratio_column), a column's layers back as tuples
-(layers_of), a line whose ground varies over a
+(layers_of), a profile whose ground varies over a
 span (varying), and two columns of three layers, a soft and a stiff one, as given and as a grid's
 columns give them back (SOFT, STIFF; SOFT_ON_GRID, STIFF_ON_GRID), the grounds that change
-abruptly along a line (ABRUPT_GROUNDS) and the substratum of the bundled Silex model's soil columns
-(SUBSTRATUM)."""
+abruptly along a profile (ABRUPT_GROUNDS) and the substratum of the bundled Silex model's soil
+columns (SUBSTRATUM)."""
 
 import numpy as np
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround, Variation
+from sigpipe.objects.grounds.ground import AnyGround, LateralChange, ProfileGround, Variation
 from sigpipe.objects.grounds.velocity_model import (
     HALF_SPACE_THICKNESS_M,
     VelocityModel,
@@ -41,7 +41,7 @@ def layered(
     position_m: float = 0.0,
 ) -> VelocityModel:
     """A column of these layers (the half-space last; densities None when not known) at
-    `position_m` (m along a line), at elevation 0, with no spread (a truth's: None)."""
+    `position_m` (m along a profile), at elevation 0, with no spread (a truth's: None)."""
     return VelocityModel(
         thicknesses_m=np.array(thicknesses_m, dtype=float),
         shear_velocities_m_per_s=np.array(shear_velocities_m_per_s, dtype=float),
@@ -83,15 +83,15 @@ def layers_of(column: VelocityModel) -> Layers:
     )
 
 
-def varying(ground: VelocityModel, span_m: tuple[float, float]) -> LineGround:
-    """A line whose `ground` varies over `span_m` (m), the same beyond: each layer's thickness and
-    velocities within e^±0.2 of its own, over wavelengths of 13 to 40 m."""
+def varying(ground: VelocityModel, span_m: tuple[float, float]) -> ProfileGround:
+    """A profile whose `ground` varies over `span_m` (m), the same beyond: each layer's thickness
+    and velocities within e^±0.2 of its own, over wavelengths of 13 to 40 m."""
     curves = tuple(
         (0.2, ((13.0 + 9.0 * i, 0.7 * i, 0.6), (40.0, 1.3 + i, 0.4)))
         for i in range(ground.layer_count)
     )
     variation = Variation(span_m=span_m, thickness_curves=curves[:-1], velocity_curves=curves)
-    return LineGround(
+    return ProfileGround(
         change=LateralChange.VARYING,
         left=ground,
         right=ground,
@@ -108,14 +108,14 @@ STIFF = layered((3.0, 5.0, 10.0), (300.0, 450.0, 900.0), (700.0, 1_000.0, 1_900.
 SOFT_ON_GRID = SOFT.replace(thicknesses_m=np.array([2.0, 4.0, HALF_SPACE_THICKNESS_M]))
 STIFF_ON_GRID = STIFF.replace(thicknesses_m=np.array([3.0, 5.0, HALF_SPACE_THICKNESS_M]))
 
-# Grounds that change abruptly along a line, by what they are: a fault, a channel, a grid whose
+# Grounds that change abruptly along a profile, by what they are: a fault, a channel, a grid whose
 # columns differ and a section whose surface is not level (its two columns alike, one a metre
 # lower).
 ABRUPT_GROUNDS: dict[str, AnyGround] = {
-    "a fault": LineGround(
+    "a fault": ProfileGround(
         change=LateralChange.FAULT, left=SOFT, right=STIFF, change_start_m=10.0, change_end_m=10.0
     ),
-    "a channel": LineGround(
+    "a channel": ProfileGround(
         change=LateralChange.CHANNEL, left=SOFT, right=STIFF, change_start_m=10.0, change_end_m=20.0
     ),
     "a grid of columns that differ": ground_grid(

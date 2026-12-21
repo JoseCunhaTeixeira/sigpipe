@@ -1,4 +1,4 @@
-"""A mode's curves along a line on grids (sigpipe.algorithms.dispersion.sections): its
+"""A mode's curves along a profile on grids (sigpipe.algorithms.dispersion.sections): its
 pseudo-section, by frequency and by wavelength, of one wave and mode; the picked curves against a
 model's, on such grids."""
 

@@ -3,7 +3,7 @@ own), and tasks run a few at once in threads (SPECFEM2D's runs, each its own pro
 progress told.
 
 The caller holds a threading.Event and sets it; the work checks it between its steps and raises
-Stopped. How a line's run undoes what it had begun is the line runner's. A step of a pipeline
+Stopped. How a profile's run undoes what it had begun is the profile runner's. A step of a pipeline
 takes the workers, tells the progress and hears the stop its caller set around it (`running`),
 as it takes its cache (caching.using): nothing else carries them to a step."""
 

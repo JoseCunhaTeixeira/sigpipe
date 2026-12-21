@@ -1,20 +1,20 @@
 # SPECFEM2D's shots
 
-A ground's active shots are made by SPECFEM2D, the spectral-element code (viscoelastic P-SV),
+A ground's active shots are modeled by SPECFEM2D, the spectral-element code (viscoelastic P-SV),
 sigpipe's one waveform forward model. The code is `algorithms.forward.waveform.fullwave`: `shots` (a
-line's shots), `mesh` (their meshes, free-form by Gmsh or in rows), `runs` (SPECFEM2D's runs, kept),
-`wavefields` (a shot's waves over the section), `checks` (a drawing's grid, a shot's mesh and the
-line's cost checked), `programs` and `installing` (SPECFEM2D found and built). The step is
-`pipelines.steps.forward.FullWaveShots`, the settings `objects.forward.modeling.Specfem2D` (a line
-description's `specfem2d` section), and each module's docstring says what it does. Installing
-SPECFEM2D (the tested release or another; into the install command's folder, one's own or an image;
-for the CPU or a generation of NVIDIA's GPUs), what its GPU runs and its cache: the README's
-Installation.
+profile's shots), `mesh` (their meshes, free-form by Gmsh or in rows), `runs` (SPECFEM2D's runs,
+kept), `wavefields` (a shot's waves over the section), `checks` (a drawing's grid, a shot's mesh and
+the profile's cost checked), `programs` and `installing` (SPECFEM2D found and built). The step is
+`pipelines.steps.forward.FullWaveShots`, the settings `objects.forward.modeling.Specfem2D` (a
+profile description's `specfem2d` section), and each module's docstring says what it does.
+Installing SPECFEM2D (the tested release or another; into the install command's folder, one's own or
+an image; for the CPU or a generation of NVIDIA's GPUs), what its GPU runs and its cache: the
+README's Installation.
 
-## A line from its file
+## A profile from its file
 
-A line's file is YAML, a `LineDescription` (`applications.line.modeling`): every section but
-`noise` and `seed` is required, and in a section the keys the comments say; the others take the
+A profile's file is YAML, a `ProfileDescription` (`applications.profile.modeling`): every section
+but `noise` and `seed` is required, and in a section the keys the comments say; the others take the
 values written here. This one, a column of three layers under 24 receivers, gives every key:
 
 ```yaml
@@ -27,7 +27,7 @@ ground:                       # one of five kinds, by its kind
     compressional_velocities_m_per_s: [300.0, 500.0, 900.0]
     densities_kg_per_m3: [1_800.0, 1_900.0, 2_000.0]
     position: {x_m: 0.0, y_m: 0.0, z_m: 0.0}
-  # kind: changing, a ground that changes along the line: its `ground`, a LineGround (its two
+  # kind: changing, a ground that changes along the profile: its `ground`, a ProfileGround (its two
   #   columns, left and right, the change between them, none, varying, fault or channel, from
   #   change_start_m to change_end_m, and its smooth variation)
   # kind: grid (a VelocityGrid's HDF5 file), section (a VelocitySection's JSON) or drawing (a
@@ -35,15 +35,15 @@ ground:                       # one of five kinds, by its kind
   #   its `path`,
   #   relative to this file or absolute
 quality_factor: 30.0          # required: the shear Q of every layer, which SPECFEM2D's standard
-                              # linear solids make at 10 Hz; null: an elastic line
+                              # linear solids model at 10 Hz; null: an elastic profile
 receivers:                    # positions_m, or count and spacing_m; null: none placed yet (the
-                              # line described, not made)
+                              # profile described, not modeled)
   positions_m: null           # each receiver's x (m), increasing
   count: 24                   # or this many, spacing_m apart from x = 0
   spacing_m: 2.0              # (m) placed: their gaps' median unless given (the end shots' unit)
   depths_m: null              # each one's depth below the surface where it stands (m); null: on it
 shots:                        # the two end shots, always, and
-  every: null                 # a shot each `every` receivers inside the line
+  every: null                 # a shot each `every` receivers inside the profile
   between: false              # or every shot between receivers, half-way through their gap
   end_spacing_count: null     # the end shots this many spacings out (between receivers, half a
                               # spacing less); null: 1 to 10, drawn for each end
@@ -74,13 +74,13 @@ noise:                        # nothing unless it says
   bad_traces: []              # [kind, receiver from 0] each: ringing, reversed, clipped or dead
   min_trigger_error_s: 0.0    # the range each shot's trigger error is drawn in (s)
   max_trigger_error_s: 0.0
-  clean: false                # true: none of these, every shot at time 0 (the line's clean twin)
+  clean: false                # true: none of these, every shot at time 0 (the profile's clean twin)
   draw: 0                     # another number draws the noise, bursts and spikes anew
 specfem2d:                    # SPECFEM2D's settings (Specfem2D: the geometries, the other settings)
   geometry: plane_strain      # required: plane_strain or axisymmetric
   source_type: vertical       # required: vertical, or in plane strain horizontal or explosion
   absorbing_boundary: c-pml   # or stacey, in plane strain; or none (free edges)
-  bulk_quality_factor: null   # Qκ; null: the line's Q
+  bulk_quality_factor: null   # Qκ; null: the profile's Q
   standard_linear_solid_count: 3
   points_per_wavelength: 5.0
   meshing: free               # or rows, in plane strain (The mesh)
@@ -92,45 +92,50 @@ specfem2d:                    # SPECFEM2D's settings (Specfem2D: the geometries,
 seed: 0                       # every random part draws from it
 ```
 
-It is made into a profile by three calls, as PAC's Modeling page makes its lines:
+Its profile is modeled by three calls, as PAC's Modeling page models its profiles:
 
 ```python
 from pathlib import Path
 
-from sigpipe.applications.line.modeling import check_line, model_line, read_description, write_line
+from sigpipe.applications.profile.modeling import (
+    check_profile,
+    model_profile,
+    read_description,
+    write_modeled_profile,
+)
 
 if __name__ == "__main__":  # the meshing's worker processes need this guard
-    description = read_description(Path("line.yaml"))  # the files it names read beside it
-    for check in check_line(description, workers=4).checks:  # its meshes, and its time on 4 cores
+    description = read_description(Path("profile.yaml"))  # the files it names read beside it
+    for check in check_profile(description, workers=4).checks:  # its meshes, its time on 4 cores
         print(f"{check.name} {check.verdict}: {check.found}")
-    line = model_line(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
-    write_line(line, Path("lines/my_line"))  # a new or empty folder
+    profile = model_profile(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
+    write_modeled_profile(profile, Path("profiles/my_profile"))  # a new or empty folder
 ```
 
 The folder holds the profile its records make (`read_profile` reads it), the description
-(`line.yaml`), what the line drew (`drawn.json`: each shot's record, place, time and receivers left
-out, each bad trace), a copy of each file the description names (`model/`) and each run's mesh
-(`meshes/`): all that makes the line again. `model_line`
+(`profile.yaml`), what the profile drew (`drawn.json`: each shot's record, place, time and receivers
+left out, each bad trace), a copy of each file the description names (`model/`) and each run's mesh
+(`meshes/`): all that models the profile again. `model_profile`
 takes `on_progress` (told the runs done of their total) and `stop` (an event that stops it).
 
-A line's runs share the cores given (`workers`): its shots are meshed that many at once, and its
-runs made a core each, as many at once as cores, in rounds. Where SPECFEM2D is built with Open MPI
-(`python -m sigpipe.specfem2d check` says it), the runs past the last full round are split over the
-cores instead, each on its share of them (13 runs on 11 cores: 11 a core each, then two runs on 6
-and 5; 6 runs on 11 cores: five on 2, one on 1): fewer runs than cores still take every core.
+A profile's runs share the cores given (`workers`): its shots are meshed that many at once, and its
+runs modeled a core each, as many at once as cores, in rounds. Where SPECFEM2D is built with Open
+MPI (`python -m sigpipe.specfem2d check` says it), the runs past the last full round are split over
+the cores instead, each on its share of them (13 runs on 11 cores: 11 a core each, then two runs on
+6 and 5; 6 runs on 11 cores: five on 2, one on 1): fewer runs than cores still take every core.
 sigpipe's build fixes SPECFEM2D's C-PML under attenuation (`build.sh` says how): its edge points
 read relaxation rates it sets at the corners alone, unset where an edge comes first (on sigpipe's
 meshes too), a NaN among them stopping the run at its start. A split run that stops at its start (a
 build without the fix) is run again, then on one core, warned. A split run's records and waves are
 one process's but for float32's rounding, summed in another order (within 1e-5 of their peak; its
-waves' velocity within 4e-4, which shows the time steps' rounding more). `check_line` checks a
-line before `model_line` makes it (a `LineCheck`): a drawing's grid first (every cell under its
-surface holds ground; where one does not, nothing more), then every run meshed as `model_line`
-meshes it, its resolution, its elements' shapes, its time step and its edges checked, each check
-holding, warning or failing and naming the shots of the runs it fails in; then, where `timed`, how
-long `model_line` takes on the cores given: each round's layout tried for a few hundred steps,
-reading SPECFEM2D's own clock, the runs kept left out (`MakingTime`: the meshing's time, each
-round's, and the whole), warning past an hour (`LONG_MAKING_S`).
+waves' velocity within 4e-4, which shows the time steps' rounding more). `check_profile` checks a
+profile before `model_profile` models it (a `ProfileCheck`): a drawing's grid first (every cell
+under its surface holds ground; where one does not, nothing more), then every run meshed as
+`model_profile` meshes it, its resolution, its elements' shapes, its time step and its edges
+checked, each check holding, warning or failing and naming the shots of the runs it fails in; then,
+where `timed`, how long `model_profile` takes on the cores given: each round's layout tried for a
+few hundred steps, reading SPECFEM2D's own clock, the runs kept left out (`ModelingTime`: the
+meshing's time, each round's, and the whole), warning past an hour (`LONG_MODELING_S`).
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another
@@ -143,16 +148,16 @@ SPECFEM2D, nothing is read.
 `geometry` and `source_type` say what the data are: both are required, neither has a default.
 
 - `plane_strain`: each shot is one run over the section around it, a line force across it. The
-  section is the line's, lateral changes and all, and the records are a line source's: its body
+  section is the profile's, lateral changes and all, and the records are a line source's: its body
   waves spread as 1/√r (a point source's as 1/r) and its surface waves not at all, falling by
   attenuation alone.
-- `axisymmetric`: a ground the same all along the line, a vertical point force on the axis, the
+- `axisymmetric`: a ground the same all along the profile, a vertical point force on the axis, the
   ground at distance r taken as rings around the shot: a point source's spreading, exact on a
-  ground that is one column. A ground that changes along the line is refused (it is run in plane
+  ground that is one column. A ground that changes along the profile is refused (it is run in plane
   strain), and SPECFEM2D runs neither Stacey's condition nor a moment tensor there: an
   axisymmetric run takes a vertical force, and C-PML or free edges.
 
-A ground along the whole line that is one column all along is run once for the shots at each
+A ground along the whole profile that is one column all along is run once for the shots at each
 depth: one run holds every distance and depth their receivers need, a receiver read by its
 distance from the shot, either side, the motion across the shot its mirror's as the source's waves
 mirror. A drawing is the model the user framed: in plane strain each of its shots is one run over
@@ -171,13 +176,13 @@ they are drawn.
   other side is C-PML's layer, from an element past its shot), and spun about them, free edges
   stand at the model's end farthest from each shot, the shots as far from it sharing a run. A
   GPU runs Stacey's and free edges, in plane strain.
-- The attenuation is the line's, a medium's property: one quality factor, the shear Q of every
+- The attenuation is the profile's, a medium's property: one quality factor, the shear Q of every
   layer. Viscoelastic where it is given, Qμ that Q and Qκ `bulk_quality_factor` (None: that Q
   too), by `standard_linear_solid_count` standard linear solids (3; 1 to 5) centred on 10 Hz (the
   source's f0); elastic where it is None, every Q SPECFEM2D's none (9999), a bulk one refused.
 - `source_type`: a vertical force, or in plane strain a horizontal one or an explosion (the moment
   tensor Mxx = Mzz = 1).
-- The places: each shot and receiver on the surface or at its depth below it (a line's
+- The places: each shot and receiver on the surface or at its depth below it (a profile's
   `depths_m`): SPECFEM2D's source at its elevation (`source_surf = .false.`, `zs`), its stations at
   theirs, the source's elements no longer than its nearest station's distance. A receiver at a
   shot's point (its place and depth, each within `POSITION_MARGIN_M`: `mesh.at_source_point`),
@@ -223,20 +228,21 @@ wavelength at the wavelet's top frequency (`points_per_wavelength`), meshed one 
   the free-form mesh named. Its elements are as long as the points a wavelength allow (Gmsh's
   mostly shorter) and no more aslant than its boundaries: most often several times cheaper to run
   (1.7 to 8.2 times on the tests' grounds, 2.9 the median; 3.6 times over PACo's library of 180
-  lines), as accurate on what was measured (Validation). A column is as narrow as the narrowest
+  profiles), as accurate on what was measured (Validation). A column is as narrow as the narrowest
   place it crosses needs and a band's rows as thin as its thinnest place: a tightly bent boundary
   (12 columns to a full turn) or a layer that thins narrows them all along, and such grounds can
-  cost more in rows (12 of the library's lines, up to 6 times). The line's cost check tells both.
-  An axisymmetric run is meshed free-form: in rows, the source's column, as narrow as the nearest
-  station is near, would run straight down the axis into the bottom C-PML, where SPECFEM2D's
+  cost more in rows (12 of the library's profiles, up to 6 times). The profile's cost check tells
+  both. An axisymmetric run is meshed free-form: in rows, the source's column, as narrow as the
+  nearest station is near, would run straight down the axis into the bottom C-PML, where SPECFEM2D's
   axisymmetric C-PML grows (below).
 
 `mesh`'s docstring says which boundaries each follows, how its elements coarsen with depth and
 where its absorbing layers lie. SPECFEM2D reads the ground by the point
 (`MODEL = gll`), each GLL point its region's density, Vp and Vs there (and Qκ, Qμ), so a graded
-ground is meshed by its slowest S wave, not by its steps. A line written (`write_line`) holds each
-run's mesh in `meshes/`: the run's mesh itself (`MeshedRun.load("meshes/<run>.hdf5")` reads it), a
-picture of its elements by their Vs, and Gmsh's file (`gmsh meshes/<run>.msh` opens it).
+ground is meshed by its slowest S wave, not by its steps. A profile written
+(`write_modeled_profile`) holds each run's mesh in `meshes/`: the run's mesh itself
+(`MeshedRun.load("meshes/<run>.hdf5")` reads it), a picture of its elements by their Vs, and Gmsh's
+file (`gmsh meshes/<run>.msh` opens it).
 
 The time step is the mesh's stable one, 0.8 of its critical one (`STABLE_FRACTION`), or
 `time_step_s` (refused above it). The C-PML is damped for the ground's slowest S wave, vpmax/vs_min
@@ -255,37 +261,37 @@ What a run costs on one core is its elements' cost at each time step (`checks.ru
 `ELEMENT_STEP_COSTS_S`): with attenuation, 0.95 µs a plain element and 6.0 µs a C-PML element, which
 updates memory variables of its own too; elastic (no quality factor, SPECFEM2D's attenuation off),
 0.55 and 1.9 µs. Under Stacey's condition or with free edges, no element is C-PML's. Timed on
-seven of the library's lines (their first runs, each alone at two lengths, its fixed cost a few
+seven of the library's profiles (their first runs, each alone at two lengths, its fixed cost a few
 seconds at most; three standard linear solids), with their Q, elastic and with Stacey's edges,
 these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an element was 29 %
-under to 6 % over; axisymmetric runs take 5 to 12 % more. Where a line's making warns, its first
-run is meshed the other way too (in plane strain; `checks.other_meshing_speedup`): what a record's
-sample costs each mesh says how many times faster that meshing would make each run, told where it
-is 1.1 times faster at least, not where it cannot mesh the ground.
+under to 6 % over; axisymmetric runs take 5 to 12 % more. Where a profile's modeling warns, its
+first run is meshed the other way too (in plane strain; `checks.other_meshing_speedup`): what a
+record's sample costs each mesh says how many times faster that meshing would make each run, told
+where it is 1.1 times faster at least, not where it cannot mesh the ground.
 
 ## A shot's waves
 
-`model_line` given a `frame_count` and `on_waves` makes each run dump its wavefield that many times
-(SPECFEM2D's `output_wavefield_dumps`, of the record's quantity) and hands each run's waves to
-`on_waves` with its mesh once the runs are made: its points' motion read onto a regular grid over
-its section from its shot (a run that makes the shots at a depth: its one side, joined to its
+`model_profile` given a `frame_count` and `on_waves` makes each run dump its wavefield that many
+times (SPECFEM2D's `output_wavefield_dumps`, of the record's quantity) and hands each run's waves to
+`on_waves` with its mesh once the runs are done: its points' motion read onto a regular grid over
+its section from its shot (a run that models the shots at a depth: its one side, joined to its
 mirror), at their times from the run's start (`run_wavefield`). A shot's waves are its run's at its
-place and its time in its record (`shot_waves`): the shots a run makes share them. The dumps change
-no record, but a run with them reads other files than one without: asked with waves, a line's runs
-are run once more. A run with waves is kept with its dumps (`<key>.frames.npz` beside its
+place and its time in its record (`shot_waves`): the shots a run models share them. The dumps change
+no record, but a run with them reads other files than one without: asked with waves, a profile's
+runs are run once more. A run with waves is kept with its dumps (`<key>.frames.npz` beside its
 seismograms); the dumps kept are trimmed to 2 GiB after each call (`MAX_KEPT_FRAMES_BYTES`), the
-least recently used first, their runs with them. `shot_run_waves` makes the run of one shot alone
-with its waves, as the line's making makes it: for a line made without them.
+least recently used first, their runs with them. `shot_run_waves` runs one shot's run alone
+with its waves, as the profile's modeling runs it: for a profile modeled without them.
 
 ## Validation
 
 `tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_physics.py` (slow), the wavelet 5
 to 50 Hz, Q 30, the three runs (axisymmetric, plane strain under C-PML and under Stacey's condition)
-and plane strain in rows, and `tests/applications/line/test_modeling_fullwave.py` (a small line's
-image, axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic column.
-Measured on 2026-12-09, on Gmsh's meshes (Stacey's on 2026-12-13, its line drawn as its model, 20 m
-past its shot and its last receiver: its edges on the model's sides, where a finer mesh leaves
-them):
+and plane strain in rows, and `tests/applications/profile/test_modeling_fullwave.py` (a small
+profile's image, axisymmetric). The truth is sigpipe's dispersion forward, exact for an elastic
+column. Measured on 2026-12-09, on Gmsh's meshes (Stacey's on 2026-12-13, its profile drawn as its
+model, 20 m past its shot and its last receiver: its edges on the model's sides, where a finer mesh
+leaves them):
 
 | | axisymmetric | plane strain | Stacey |
 |---|---|---|---|
@@ -299,15 +305,15 @@ sidelobe of the image, which weighs a plane-strain record's far traces as its ne
 the picker's floor. The test holds the fraction of the frequencies whose ridge is off
 (`tests/ridges.py`'s `ridge_error`) to 5 %, one bar for every geometry (0, 2 and 2 of the 55
 measured, 3.6 % at most), and the mesh change to 3 % axisymmetric and 5 % in plane strain. On the
-layer itself, no model drawn, Stacey's edges stand an element past the line's ends and their
+layer itself, no model drawn, Stacey's edges stand an element past the profile's ends and their
 echoes reach the near traces: 4 of the 55 frequencies off, and the finer mesh, which moves those
 edges, changes the nearest trace by a fifth of the record's peak (the bar a tenth).
 
 Meshed in rows at the same 5 points a wavelength, in plane strain, the layer's image is as near
 its mode as free-form's (2 frequencies off, at the sidelobe), a finer, deeper mesh moves its
-records as much (4.5 % the median trace, 2.8 % of the record's peak at most), and a library line's
-images lie within 0.4 % of free-form's at every frequency, its traces within 2 % of the record's
-peak.
+records as much (4.5 % the median trace, 2.8 % of the record's peak at most), and a library
+profile's images lie within 0.4 % of free-form's at every frequency, its traces within 2 % of the
+record's peak.
 
 Soils under a water table (`tests/algorithms/forward/waveform/fullwave/test_forward_fullwave_soil_drawing.py`,
 slow): 6 m of sigpipe's sand over a rock of Vs 800, the table level 2 m down, the sand's Vp from

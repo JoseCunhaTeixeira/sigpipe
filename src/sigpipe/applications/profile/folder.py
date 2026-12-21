@@ -1,4 +1,4 @@
-"""A run's folder, as the line's runner writes it: its manifest (run.json), each record's folder
+"""A run's folder, as the profile's runner writes it: its manifest (run.json), each record's folder
 under records/, each window's xmid_<x>, and the files of their units, named as Save names them; a
 run found by its ID, and the files its windows hold, by the stage that wrote them."""
 
@@ -18,7 +18,7 @@ from typing import ClassVar, Literal, TextIO
 
 from pydantic import Field
 
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.objects.dispersion.dispersion import DispersionImage
 from sigpipe.objects.model import Model
 from sigpipe.objects.records.selection import Selection
@@ -62,8 +62,8 @@ def replaced_folder(folder: Path, stage: Stage) -> Path:
 type Stage = Literal["preprocessing", "phase_shift", "picking", "inversion", "petro_inversion"]
 
 
-class LineProduct(Model):
-    """A product of the line, and the files it was made of with their times (st_mtime_ns): its
+class ProfileProduct(Model):
+    """A product of the profile, and the files it was made of with their times (st_mtime_ns): its
     windows' ("<unit>/<file name>") and the run's own (by name). Each kind names its file at the
     run's root (FILE), the stage whose window files give it something to hold (STAGE), the stages
     whose window files it is made of (INPUTS) and the files at the run's root it is made of too
@@ -79,11 +79,11 @@ class LineProduct(Model):
     made_of: dict[str, int] = Field(default_factory=dict)
 
 
-# A run's lock between programs, in its folder: the line runner holds it exclusively while it
+# A run's lock between programs, in its folder: the profile runner holds it exclusively while it
 # computes the run (computing), naming itself in it (RUNNER) for the takers it keeps out; those
 # that write a run beside each other (an application's pages and its own tasks) hold it shared.
 RUN_LOCK = ".run.lock"
-RUNNER = "sigpipe's line runner"
+RUNNER = "sigpipe's profile runner"
 RECORDS_FOLDER = "records"  # inside the run folder: one folder per processed record
 WINDOW_FILE = "window.json"  # the window a window folder's units were made of (Window)
 # A record's processed stream, and a window's stacked correlations.
@@ -171,7 +171,7 @@ def window_folder(xmid_m: float) -> str:
 
 def window_folders(run_folder: Path) -> list[str]:
     """The window folders of run `run_folder`, sorted by position: those its manifest lists, the
-    line runner listing each as it finishes (one it is computing, or one a run whose process was
+    profile runner listing each as it finishes (one it is computing, or one a run whose process was
     killed left unfinished, not); a folder without a manifest (windows a program made its own
     way), those it holds (held_windows)."""
     path = run_folder / MANIFEST_FILE
@@ -211,7 +211,7 @@ def new_run_folder(runs_folder: Path) -> tuple[str, Path]:
 
 @contextmanager
 def computing(run_folder: Path, *, wait: bool = True) -> Generator[None]:
-    """Run `run_folder` held by the line runner while the block computes it: its lock (RUN_LOCK)
+    """Run `run_folder` held by the profile runner while the block computes it: its lock (RUN_LOCK)
     taken exclusively, RUNNER named in it, every other taker kept out until the block ends or
     its process does (a lock, unlike a flag, does not outlive it). Another holding it (an
     application reading or writing the run, a runner computing it) is waited for; not to `wait`,
@@ -228,7 +228,7 @@ def computing(run_folder: Path, *, wait: bool = True) -> Generator[None]:
 
 
 def being_computed(run_folder: Path) -> bool:
-    """Whether run `run_folder` is being computed: its lock held by the line runner
+    """Whether run `run_folder` is being computed: its lock held by the profile runner
     (computing)."""
     path = run_folder / RUN_LOCK
     if not path.exists():
@@ -316,7 +316,7 @@ def load_selection(folder: Path) -> Selection | None:
     return Selection.load(path) if path.exists() else None
 
 
-def product_inputs(run_folder: Path, kind: type[LineProduct]) -> dict[str, int]:
+def product_inputs(run_folder: Path, kind: type[ProfileProduct]) -> dict[str, int]:
     """The files of run `run_folder` a `kind` is made of, each with its time: its windows' (those
     its INPUTS write, STAGE_FILES) and those of its RUN_INPUTS the run holds, by name."""
     found = window_files(

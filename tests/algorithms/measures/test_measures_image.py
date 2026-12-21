@@ -193,7 +193,7 @@ def test_a_pick_is_on_its_data_as_far_as_the_window_resolves_its_velocity() -> N
 
 def test_a_pick_on_the_grids_top_is_measured_on_its_last_row() -> None:
     # Under 15 Hz the pick sits on the grid's top velocity, a hair above it once rounded (a
-    # column peaking on the grid's edge, as a passive line's low frequencies do): measured on the
+    # column peaking on the grid's edge, as a passive profile's low frequencies do): measured on the
     # grid's last row, never past its end (a settings search failed there).
     image = _image(_ridge(MODE_0))
     curve = _mode_0(image)
@@ -495,7 +495,7 @@ def test_the_nearest_shot_is_reported() -> None:
 
 def test_a_curve_is_flagged_not_a_wave_only_under_0_6_times_a_plane_waves_width() -> None:
     # Ridges narrower and narrower than a plane wave's through the window: the sharpness measure
-    # passes down to 0.6, fails under it (0.8 flagged clear mode 0 curves on field lines).
+    # passes down to 0.6, fails under it (0.8 flagged clear mode 0 curves on field profiles).
     measured = []
     for width in (0.05, 0.08, 0.1):
         image = _image(_ridge(MODE_0, width=width))

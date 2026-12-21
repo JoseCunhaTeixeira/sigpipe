@@ -1,6 +1,6 @@
 """The core's root count (sigpipe-core's mode_curves): every mode counted from the bottom of each
 period's period equation, Rayleigh and Love, on grounds where modes crowd and today's tracked
-search derailed (data/crowded_grounds.json: step 0's library lines 121 and 205, and four grounds
+search derailed (data/crowded_grounds.json: step 0's library profiles 121 and 205, and four grounds
 made by hand), above soft layers at high frequencies, a few mm/s above a very soft layer's Vs,
 either side of the half-space's Vs where it is a cusp, behind stiff layers, where two waveguides
 are coupled through a layer, and beside an overshoot of the equation: as the count's own fine
@@ -31,12 +31,12 @@ if sys.platform != "win32":
 
 
 class Ground(TypedDict):
-    """A ground of the fixture, in m, m/s and kg/m³, the half-space last; its line and x (m) in
+    """A ground of the fixture, in m, m/s and kg/m³, the half-space last; its profile and x (m) in
     step 0's library, and the axes today's tracked search derails on there (none for the grounds
     made by hand)."""
 
     name: str
-    line: int | None
+    profile: int | None
     x: float | None
     derails_on: list[str]
     thicknesses: list[float]
@@ -63,7 +63,7 @@ VELOCITY_STEP_M_PER_S = 5.0  # m/s, the core's own
 
 type Model = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 WAVE_TYPES: tuple[WaveType, ...] = ("rayleigh", "love")
-LINE_GROUNDS = [ground for ground in GROUNDS if ground["line"] is not None]
+PROFILE_GROUNDS = [ground for ground in GROUNDS if ground["profile"] is not None]
 # Soft layers over a half-space (thickness m, Vs and the half-space's Vs m/s): at high
 # frequencies their higher modes crowd just above the layer's Vs, a fraction of a m/s apart, the
 # closer the thicker and softer the layer.
@@ -381,7 +381,7 @@ def _counted_apart(model: Model, periods: np.ndarray, calls: str) -> list[np.nda
 def test_every_mode_is_counted_from_the_bottom_on_crowded_grounds(
     ground: Ground, wave_type: WaveType
 ) -> None:
-    max_mode = 2 if ground["line"] is not None else 5
+    max_mode = 2 if ground["profile"] is not None else 5
     model = _model(ground)
 
     coarse = _count(PERIODS, model, max_mode, wave_type)
@@ -396,7 +396,7 @@ def test_every_mode_is_counted_from_the_bottom_on_crowded_grounds(
 def test_every_sign_change_below_the_highest_root_is_counted(
     ground: Ground, wave_type: WaveType
 ) -> None:
-    max_mode = 2 if ground["line"] is not None else 5
+    max_mode = 2 if ground["profile"] is not None else 5
     model = _model(ground)
     curves = _count(PERIODS, model, max_mode, wave_type)
 
@@ -598,7 +598,7 @@ def test_a_mode_is_the_same_whatever_the_highest_mode_asked(
 def test_the_count_ends_where_two_love_roots_lie_closer_than_its_tolerance() -> None:
     # From 107.963 to 107.9638 Hz the Love modes of x62's two soft layers cross, mode 0 and mode 1
     # closer than the tolerance: the count, run apart, ends there, with mode 0 alone asked too.
-    model = _model(next(ground for ground in GROUNDS if ground["name"] == "line121_x62"))
+    model = _model(next(ground for ground in GROUNDS if ground["name"] == "profile121_x62"))
     periods = 1.0 / np.array([107.963, 107.9632, 107.9634, 107.9636, 107.9638])
 
     curves, mode_0 = _counted_apart(
@@ -706,7 +706,7 @@ def test_the_core_refuses_a_step_that_is_not_positive_and_finite(
 
 
 @pytest.mark.parametrize("wave_type", WAVE_TYPES)
-@pytest.mark.parametrize("ground", LINE_GROUNDS, ids=lambda ground: ground["name"])
+@pytest.mark.parametrize("ground", PROFILE_GROUNDS, ids=lambda ground: ground["name"])
 def test_mode_0_has_no_isolated_spike_along_grid(ground: Ground, wave_type: WaveType) -> None:
     mode_0 = _count(PERIODS, _model(ground), 0, wave_type)[0]  # by GRID's order
 
@@ -717,7 +717,7 @@ def test_mode_0_has_no_isolated_spike_along_grid(ground: Ground, wave_type: Wave
 
 @pytest.mark.parametrize(
     "ground",
-    [ground for ground in GROUNDS if ground["line"] == 121],
+    [ground for ground in GROUNDS if ground["profile"] == 121],
     ids=lambda ground: ground["name"],
 )
 def test_a_modes_velocity_is_the_same_on_any_axis(ground: Ground) -> None:
@@ -794,11 +794,11 @@ def test_a_folded_pair_is_counted_on_any_axis(draw: tuple[str, int, float]) -> N
 
 def test_the_core_has_one_search() -> None:
     """The old tracked search is gone with its switch: SIGPIPE_CORE_SEARCH=tracked changes no
-    curve, on the line-121 ground where the old search derailed by more than 20 %."""
+    curve, on the profile-121 ground where the old search derailed by more than 20 %."""
     ground = next(
         ground
         for ground in GROUNDS
-        if ground["line"] == 121 and "fine_from_10" in ground["derails_on"]
+        if ground["profile"] == 121 and "fine_from_10" in ground["derails_on"]
     )
     model = _model(ground)
     periods = np.sort(1.0 / FINE_FROM_10)

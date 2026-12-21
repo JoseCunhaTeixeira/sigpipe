@@ -9,7 +9,7 @@ from matplotlib.path import Path as PolygonPath
 
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
 from sigpipe.algorithms.measures.curve import measure_curve
-from sigpipe.applications.line.picking import (
+from sigpipe.applications.profile.picking import (
     CURVES_FILE,
     FIGURE_FILE,
     load_curves,

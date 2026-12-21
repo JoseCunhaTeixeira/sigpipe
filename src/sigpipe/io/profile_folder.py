@@ -136,8 +136,8 @@ def write_profile(folder: Path, records: Mapping[str, Stream]) -> None:
     ]
     if off:
         raise ValueError(
-            "A profile is a line, so its files hold x_m and z_m only. These points are off the "
-            f"line: {_short_list(off)}."
+            "A profile is a straight line, so its files hold x_m and z_m only. These points are "
+            f"off the line: {_short_list(off)}."
         )
     check_empty(folder)
     with replacing(folder) as partial:

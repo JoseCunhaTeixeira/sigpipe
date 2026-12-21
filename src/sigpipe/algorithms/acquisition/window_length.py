@@ -1,5 +1,5 @@
-"""A window's length along a line, from its first receiver to its last, and the receivers a length
-spans: (receivers - 1) x the line's receiver spacing, both ways."""
+"""A window's length along a profile, from its first receiver to its last, and the receivers a
+length spans: (receivers - 1) x the profile's receiver spacing, both ways."""
 
 import math
 

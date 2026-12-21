@@ -22,7 +22,7 @@ from sigpipe.objects.dispersion.picking import Picking
 
 type Dispersion = Callable[[np.ndarray], np.ndarray]
 
-# A synthetic line longer than the demo windows, so that its images resolve the modes: 48
+# A synthetic profile longer than the demo windows, so that its images resolve the modes: 48
 # receivers 1 m apart (a 47 m window), 2 s records at 500 Hz, and the default dispersion grid.
 SPACING_M = 1.0  # m
 # A resampled curve's end lies within this fraction of its pick's.

@@ -367,7 +367,7 @@ class _FileContent(Model):
 
 
 class FileWavelet(Model):
-    """A wavelet a person gives in a file (`path`, relative to whatever names the file, a line's
+    """A wavelet a person gives in a file (`path`, relative to whatever names the file, a profile's
     description, or absolute): a text of two columns, a sample a line, its time (s), increasing and
     evenly sampled (EVEN_SAMPLING_TOLERANCE), and its amplitude, apart by spaces or a comma, what
     follows a # a comment. Its time zero is t = 0: the samples before it lead it, and a file
@@ -426,7 +426,7 @@ class FileWavelet(Model):
         return self._content
 
 
-# Any of the kinds of wavelet, as a model's field holds one (a line file's source, a modeler's).
+# Any of the kinds of wavelet, as a model's field holds one (a profile file's source, a modeler's).
 type AnyWavelet = Annotated[
     BandWavelet | Ricker | Ormsby | Klauder | Sinusoid | FileWavelet, Field(discriminator="kind")
 ]

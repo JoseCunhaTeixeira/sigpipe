@@ -1,5 +1,5 @@
-"""A line product at a run's root, read only while the run's windows hold the files it was made of
-(sigpipe.applications.line.products)."""
+"""A profile product at a run's root, read only while the run's windows hold the files it was made
+of (sigpipe.applications.profile.products)."""
 
 import json
 import logging
@@ -12,13 +12,13 @@ import h5py
 import numpy as np
 import pytest
 
-from sigpipe.applications.line.folder import LineProduct, Stage, product_inputs
-from sigpipe.applications.line.inversion import InversionSection
-from sigpipe.applications.line.picking import PseudoSections
-from sigpipe.applications.line.products import load_product, save_product, saved_product, unsaved
+from sigpipe.applications.profile.folder import ProfileProduct, Stage, product_inputs
+from sigpipe.applications.profile.inversion import InversionSection
+from sigpipe.applications.profile.picking import PseudoSections
+from sigpipe.applications.profile.products import load_product, save_product, saved_product, unsaved
 from sigpipe.objects.dispersion.dispersion import WaveType
 from sigpipe.objects.dispersion.sections import PseudoSection
-from sigpipe.objects.grounds.sections import LineSection, SectionWindow
+from sigpipe.objects.grounds.sections import ProfileSection, SectionWindow
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 from sigpipe.objects.model import Array
 
@@ -26,8 +26,8 @@ PICK = "DispersionCurves_0000.json"
 MODEL = "SeismicInversion_Model_0000_ensemble.json"
 
 
-class Toy(LineProduct):
-    FILE: ClassVar[str] = "Toy_Line_0000.hdf5"
+class Toy(ProfileProduct):
+    FILE: ClassVar[str] = "Toy_Profile_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("picking", "inversion")
 
@@ -195,7 +195,7 @@ def test_a_section_of_old_names_reads_as_not_saved(
         ground_elevations_m=np.zeros(2, dtype=np.float32),
         floor_elevations_m=np.full(2, -1.0, dtype=np.float32),
     )
-    section = LineSection(
+    section = ProfileSection(
         grid=grid,
         windows=(
             SectionWindow(

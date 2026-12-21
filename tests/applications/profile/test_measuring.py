@@ -1,5 +1,5 @@
-"""A line's units measured as they are made, each one's report beside it: its records' (their
-measures, their usable band, each trace's SNR before its muting, the line's reach) and their
+"""A profile's units measured as they are made, each one's report beside it: its records' (their
+measures, their usable band, each trace's SNR before its muting, the profile's reach) and their
 spectra, its windows' images and correlations, how many geometries they were stacked in; a run
 from before measured again."""
 
@@ -9,18 +9,24 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from synthetic import N_RECEIVERS, SPACING_M, line_processing, run_synthetic_line, with_records
+from synthetic import (
+    N_RECEIVERS,
+    SPACING_M,
+    profile_processing,
+    run_synthetic_profile,
+    with_records,
+)
 
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.signal import (
-    line_reach,
     measure_signal,
+    profile_reach,
     selection_measures,
     stack_measures,
 )
 from sigpipe.algorithms.measures.traces import trace_snrs
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     IMAGE_FILE,
     SPECTRA_FILE,
     STREAM_FILE,
@@ -30,13 +36,13 @@ from sigpipe.applications.line.folder import (
     load_image,
     load_selection,
 )
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.inversion import (
     RESULT_FILE,
     invert_window,
     load_result,
     save_model_report,
 )
-from sigpipe.applications.line.measuring import (
+from sigpipe.applications.profile.measuring import (
     measure_records,
     measure_run,
     measured_reach_m,
@@ -44,8 +50,8 @@ from sigpipe.applications.line.measuring import (
     record_reports,
     unmeasured,
 )
-from sigpipe.applications.line.picking import save_curves, save_pick
-from sigpipe.applications.line.runner import preprocess_records
+from sigpipe.applications.profile.picking import save_curves, save_pick
+from sigpipe.applications.profile.runner import preprocess_records
 from sigpipe.io.profile_folder import read_profile
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.window import Window
@@ -58,7 +64,7 @@ from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.steps.dispersion import DispersionPhaseShift
 from sigpipe.pipelines.steps.records import Mute, Shift
 
-ACTIVE = line_processing("active")
+ACTIVE = profile_processing("active")
 MUTED = with_records(
     ACTIVE, Shift(), Mute(min_velocity_m_per_s=150.0, max_velocity_m_per_s=1_500.0)
 )
@@ -73,7 +79,7 @@ PRIOR = FixedLayers(
 SAMPLING = Sampling(iteration_count=1_000, chain_count=2)
 
 
-def test_an_active_lines_records_hold_their_reports_as_they_are_made(
+def test_an_active_profiles_records_hold_their_reports_as_they_are_made(
     records_folder: Path, tmp_path: Path
 ) -> None:
     profile = read_profile(records_folder / "shots")
@@ -83,8 +89,8 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     reports = record_reports(run_folder, records)
 
     assert set(reports) == {"1.mseed", "2.mseed"}
-    # The line's reach, from every trace's SNR (one definition, on the reports' own SNRs).
-    reach = line_reach(
+    # The profile's reach, from every trace's SNR (one definition, on the reports' own SNRs).
+    reach = profile_reach(
         [
             (one.trace_distances_m, one.trace_snrs_db)
             for one in reports.values()
@@ -101,7 +107,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
         stream = Stream.load(path)
         report = reports[record.name]
         assert report.reach_m == reach
-        # Each record measured as sigpipe measures a shot, within the line's reach, its SNR in
+        # Each record measured as sigpipe measures a shot, within the profile's reach, its SNR in
         # the band its images use; its traces' SNRs as trace_snrs gives them.
         expected = measure_signal(
             stream,
@@ -136,7 +142,7 @@ def test_an_active_lines_records_hold_their_reports_as_they_are_made(
     assert records[0].name not in record_reports(run_folder, failed)
 
 
-def test_the_lines_reach_is_the_one_its_records_were_measured_within() -> None:
+def test_the_profiles_reach_is_the_one_its_records_were_measured_within() -> None:
     within = {name: SignalReport(measures=(), reach_m=42.5) for name in ("1.mseed", "2.mseed")}
     apart = {**within, "3.mseed": SignalReport(measures=(), reach_m=30.0)}
 
@@ -178,7 +184,7 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
 
     snr = next(one for one in report.measures if one.name == "snr_db")
     assert snr.over is not None and snr.over.endswith("before the muting")
-    # The record before its muting, for a muted line only, saved by the records' stage beside
+    # The record before its muting, for a muted profile only, saved by the records' stage beside
     # the processed one and read there; its shot at 0, no trigger in its file.
     unit = run_folder / records[0].folder
     found = record_before_muting(MUTED, profile.records[0], unit)
@@ -198,12 +204,12 @@ def test_a_muted_records_noise_is_measured_before_its_muting(
     assert np.allclose(report.trace_snrs_db, found[1], atol=1e-3)
 
 
-def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
+def test_a_passive_profiles_records_carry_neither_reach_nor_snrs(
     records_folder: Path, tmp_path: Path
 ) -> None:
     profile = read_profile(records_folder / "noise")
     run_folder = tmp_path / "run"
-    passive = line_processing("passive")
+    passive = profile_processing("passive")
 
     records = preprocess_records(passive, profile, records_folder / "noise", run_folder, 2)
     report = record_reports(run_folder, records)["1.mseed"]
@@ -213,23 +219,23 @@ def test_a_passive_lines_records_carry_neither_reach_nor_snrs(
     assert {one.name for one in report.measures} >= {"dead_traces", "spectral_outliers"}
 
 
-def test_the_lines_reach_is_where_its_traces_snr_falls_under_its_limit() -> None:
+def test_the_profiles_reach_is_where_its_traces_snr_falls_under_its_limit() -> None:
     near = (np.array([1.0, 2.0, 3.0, 4.0]), np.array([30.0, 30.0, 30.0, 30.0]))
     far = (np.array([9.0, 10.0, 11.0, 12.0]), np.array([0.0, 0.0, 0.0, 0.0]))
 
-    reach = line_reach([near, far], LIMITS, 15.0)
+    reach = profile_reach([near, far], LIMITS, 15.0)
 
-    # Binned every fifteenth of the line (1 m): between the last bin above and the first under.
+    # Binned every fifteenth of the profile (1 m): between the last bin above and the first under.
     assert reach is not None and 4.5 < reach < 9.5
-    assert line_reach([near], LIMITS, 15.0) is None  # never under
-    assert line_reach([], LIMITS, 15.0) is None
-    assert line_reach([near], LIMITS, 0.0) is None  # a line of one receiver
+    assert profile_reach([near], LIMITS, 15.0) is None  # never under
+    assert profile_reach([], LIMITS, 15.0) is None
+    assert profile_reach([near], LIMITS, 0.0) is None  # a profile of one receiver
 
 
-def test_a_lines_windows_hold_their_images_reports(
+def test_a_profiles_windows_hold_their_images_reports(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     run_folder = find_run(manifest.run_id, processing_folder)
     records = record_reports(run_folder, manifest.records)
 
@@ -250,8 +256,8 @@ def test_a_lines_windows_hold_their_images_reports(
 def test_a_passive_windows_correlations_report_holds_its_selection(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(
-        records_folder, processing_folder, "noise", line_processing("passive")
+    manifest = run_synthetic_profile(
+        records_folder, processing_folder, "noise", profile_processing("passive")
     )
     run_folder = find_run(manifest.run_id, processing_folder)
     dispersion = manifest.processing.windows.first(DispersionPhaseShift)
@@ -290,7 +296,7 @@ def test_a_passive_windows_correlations_report_holds_its_selection(
 def test_a_window_of_two_geometries_holds_a_stack_each_and_says_why(
     records_folder: Path, tmp_path: Path, processing_folder: Path
 ) -> None:
-    # The shots' line, its last receiver 0.5 m further: the last window's (6 to 11.5 m) traces
+    # The shots' profile, its last receiver 0.5 m further: the last window's (6 to 11.5 m) traces
     # at other distances from its last receiver, where the shot past it is correlated, than from
     # its first, where the shot before it is.
     root = tmp_path / "records"
@@ -300,8 +306,8 @@ def test_a_window_of_two_geometries_holds_a_stack_each_and_says_why(
     receivers[-1]["x_m"] += 0.5
     positions.write_text(yaml.safe_dump(receivers), encoding="utf-8")
 
-    manifest = run_synthetic_line(
-        root, processing_folder, "uneven", line_processing("passive-active")
+    manifest = run_synthetic_profile(
+        root, processing_folder, "uneven", profile_processing("passive-active")
     )
 
     assert [outcome.status for outcome in manifest.windows] == ["succeeded"] * 3
@@ -345,7 +351,7 @@ def _reports(run_folder: Path) -> dict[Path, str]:
 def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
     records_folder: Path, processing_folder: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     run_folder = find_run(manifest.run_id, processing_folder)
     folder = run_folder / manifest.windows[0].folder
     image = load_image(folder)
@@ -383,7 +389,7 @@ def test_an_active_run_measured_again_holds_the_reports_it_was_made_with(
 def test_a_muted_run_from_before_is_measured_on_its_records_before_their_muting(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", MUTED)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", MUTED)
     run_folder = find_run(manifest.run_id, processing_folder)
     units = [run_folder / outcome.folder for outcome in manifest.records]
     made = _reports(run_folder)
@@ -402,8 +408,8 @@ def test_a_muted_run_from_before_is_measured_on_its_records_before_their_muting(
 def test_a_passive_run_measured_again_holds_the_reports_it_was_made_with(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    manifest = run_synthetic_line(
-        records_folder, processing_folder, "noise", line_processing("passive")
+    manifest = run_synthetic_profile(
+        records_folder, processing_folder, "noise", profile_processing("passive")
     )
     run_folder = find_run(manifest.run_id, processing_folder)
     made = _reports(run_folder)

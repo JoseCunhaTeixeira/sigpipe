@@ -1,8 +1,9 @@
-"""A line whose shots SPECFEM2D makes: the same runs for its clean line and its other noise draws,
-what of the description reaches the runs, a line written and read back, each run's waves with the
-line's making and a shot's run alone; the stub standing for SPECFEM2D's seismograms and dumps
-(conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same line from its cache and run
-again, a small elastic line imaging its column's mode 0, and its waves leaving their shot."""
+"""A profile whose shots SPECFEM2D models: the same runs for its clean profile and its other noise
+draws, what of the description reaches the runs, a profile written and read back, each run's waves
+with the profile's modeling and a shot's run alone; the stub standing for SPECFEM2D's seismograms
+and dumps (conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same profile from its cache
+and run again, a small elastic profile imaging its column's mode 0, and its waves leaving their
+shot."""
 
 import re
 import shutil
@@ -13,7 +14,7 @@ from typing import Any, Literal
 import numpy as np
 import pytest
 from conftest import STUB_RING_VELOCITY_M_PER_S, STUB_RING_WIDTH_M, stub_seismograms
-from described_lines import BASE, FAULT, QUIET, SOFT, changed, clean_twin, modeled
+from described_profiles import BASE, FAULT, QUIET, SOFT, changed, clean_twin, modeled
 from layered_grounds import layered
 from ridges import MODE_0_TOLERANCE, ridge_error
 from specfem2d_settings import AXISYMMETRIC
@@ -24,27 +25,27 @@ from sigpipe.algorithms.forward.waveform.fullwave import checks, runs, shots
 from sigpipe.algorithms.forward.waveform.fullwave.wavefields import shot_waves
 from sigpipe.algorithms.grounds.drawing.interfaces import axes
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.applications.line.modeling import (
+from sigpipe.applications.profile.modeling import (
     ChangingGround,
     ColumnGround,
-    LineDescription,
-    LineNoise,
-    ModeledLine,
+    ModeledProfile,
+    ProfileDescription,
+    ProfileNoise,
     Receivers,
     Recording,
     Shots,
     ShotSource,
-    check_line,
-    model_line,
-    read_line_files,
+    check_profile,
+    model_profile,
+    read_profile_files,
     shot_run_waves,
     shot_times_s,
-    write_line,
+    write_modeled_profile,
 )
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import MakingTime, Specfem2D
+from sigpipe.objects.forward.modeling import ModelingTime, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
 from sigpipe.objects.grounds.drawing import Drawing, DrawingFile, Layer
@@ -72,25 +73,25 @@ FILE = changed(
 )
 
 
-def test_a_line_its_clean_line_and_its_other_noise_read_the_same_runs(
+def test_a_profile_its_clean_profile_and_its_other_noise_read_the_same_runs(
     specfem_runs: list[runs.Run],
 ) -> None:
     asked: list[list[str]] = []
     late = changed(FILE, noise__min_trigger_error_s=0.005, noise__max_trigger_error_s=0.02)
     for description in (late, clean_twin(late), changed(late, noise__draw=1)):
-        model_line(description, workers=1)
+        model_profile(description, workers=1)
         asked.append([run.key for run in specfem_runs])
         specfem_runs.clear()
     assert asked[0] == asked[1] == asked[2] and len(asked[0]) == 1  # one ground: one run
 
 
 @stubbed
-def test_a_line_on_uneven_receivers_hears_each_at_its_distance() -> None:
+def test_a_profile_on_uneven_receivers_hears_each_at_its_distance() -> None:
     # The stub's wave peaks 60 ms after the shot and travels at 200 m/s: each trace's peak is at
     # its receiver's distance from the shot (axisymmetric: a section's record, turned into a
     # point source's, peaks later).
     placed_m = (0.0, 1.0, 2.5, 4.0, 6.0, 7.0, 9.5, 12.0)
-    line = modeled(
+    profile = modeled(
         clean_twin(
             changed(
                 FILE,
@@ -100,8 +101,8 @@ def test_a_line_on_uneven_receivers_hears_each_at_its_distance() -> None:
             )
         )
     )
-    for shot in line.drew.shots:
-        stream = line.records[shot.record]
+    for shot in profile.drew.shots:
+        stream = profile.records[shot.record]
         assert [
             receiver.x_m for receiver in known_acquisition(stream.acquisition).receivers
         ] == list(placed_m)
@@ -112,12 +113,12 @@ def test_a_line_on_uneven_receivers_hears_each_at_its_distance() -> None:
 
 
 @stubbed
-def test_a_line_is_written_and_its_description_read_back(tmp_path: Path) -> None:
-    line = modeled(changed(FILE, specfem2d=AXISYMMETRIC))
-    write_line(line, tmp_path / "out")
-    description, drew = read_line_files(tmp_path / "out")
-    assert description.model_dump_json() == line.description.model_dump_json()
-    assert drew == line.drew
+def test_a_profile_is_written_and_its_description_read_back(tmp_path: Path) -> None:
+    profile = modeled(changed(FILE, specfem2d=AXISYMMETRIC))
+    write_modeled_profile(profile, tmp_path / "out")
+    description, drew = read_profile_files(tmp_path / "out")
+    assert description.model_dump_json() == profile.description.model_dump_json()
+    assert drew == profile.drew
     assert sorted(path.name for path in (tmp_path / "out").glob("*.mseed")) == [
         "1.mseed",
         "2.mseed",
@@ -125,27 +126,27 @@ def test_a_line_is_written_and_its_description_read_back(tmp_path: Path) -> None
     ]
 
 
-def test_a_line_without_a_quality_factor_is_elastic(specfem_runs: list[runs.Run]) -> None:
-    # SPECFEM2D's Q of none (9999) for its runs: the line's quality factor is the attenuation's.
-    model_line(changed(FILE, quality_factor=None), workers=1)
+def test_a_profile_without_a_quality_factor_is_elastic(specfem_runs: list[runs.Run]) -> None:
+    # SPECFEM2D's Q of none (9999) for its runs: the profile's quality factor is the attenuation's.
+    model_profile(changed(FILE, quality_factor=None), workers=1)
     assert specfem_runs and all(
         "ATTENUATION_VISCOELASTIC = .false." in run.files["DATA/Par_file"].decode()
         for run in specfem_runs
     )
     specfem_runs.clear()
-    model_line(FILE, workers=1)
+    model_profile(FILE, workers=1)
     assert all(
         "ATTENUATION_VISCOELASTIC = .true." in run.files["DATA/Par_file"].decode()
         for run in specfem_runs
     )
 
 
-def test_a_lines_quantity_needs_no_runs_of_its_own(specfem_runs: list[runs.Run]) -> None:
+def test_a_profiles_quantity_needs_no_runs_of_its_own(specfem_runs: list[runs.Run]) -> None:
     # Its velocity and acceleration are its displacement's derivatives: the same runs hold them.
     keys = []
     for quantity in ("displacement", "velocity", "acceleration"):
         specfem_runs.clear()
-        model_line(changed(FILE, record__quantity=quantity), workers=1)
+        model_profile(changed(FILE, record__quantity=quantity), workers=1)
         keys.append({run.key for run in specfem_runs})
     assert keys[0] == keys[1] == keys[2]
 
@@ -153,9 +154,9 @@ def test_a_lines_quantity_needs_no_runs_of_its_own(specfem_runs: list[runs.Run])
 def test_the_descriptions_source_ground_and_settings_reach_the_runs(
     specfem_runs: list[runs.Run],
 ) -> None:
-    def keys_of(description: LineDescription) -> set[str]:
+    def keys_of(description: ProfileDescription) -> set[str]:
         specfem_runs.clear()
-        model_line(description, workers=1)
+        model_profile(description, workers=1)
         return {run.key for run in specfem_runs}
 
     base = keys_of(FILE)
@@ -188,24 +189,24 @@ def test_the_descriptions_source_ground_and_settings_reach_the_runs(
 def test_a_ground_that_changes_is_run_in_plane_strain_and_refused_on_the_axis(
     specfem_runs: list[runs.Run],
 ) -> None:
-    model_line(changed(QUIET, ground=FAULT), workers=1)
+    model_profile(changed(QUIET, ground=FAULT), workers=1)
     assert specfem_runs and all(
         "AXISYM = .false." in run.files["DATA/Par_file"].decode() for run in specfem_runs
     )
     with pytest.raises(ValueError, match="the same all along"):
-        model_line(changed(QUIET, ground=FAULT, specfem2d=AXISYMMETRIC), workers=1)
+        model_profile(changed(QUIET, ground=FAULT, specfem2d=AXISYMMETRIC), workers=1)
 
 
 # Five shots (the two ends and one every three receivers inside) on a ground that changes: one run
 # each.
 FIVE = changed(QUIET, ground=FAULT, shots__every=3)
-# How near a making's whole time lies to its parts' sum (s): exact but for float's last digits.
+# How near a modeling's whole time lies to its parts' sum (s): exact but for float's last digits.
 DURATION_MARGIN_S = 1e-9
 
 
 @stubbed
 def test_the_same_records_on_one_worker_and_four() -> None:
-    one, four = model_line(FIVE, workers=1), model_line(FIVE, workers=4)
+    one, four = model_profile(FIVE, workers=1), model_profile(FIVE, workers=4)
 
     assert list(one.records) == list(four.records) and len(one.records) == 5
     for name, stream in one.records.items():
@@ -217,18 +218,18 @@ def test_the_same_records_on_one_worker_and_four() -> None:
 def test_progress_counts_every_run() -> None:
     seen: list[tuple[int, int]] = []
 
-    model_line(FIVE, workers=2, on_progress=lambda done, total: seen.append((done, total)))
+    model_profile(FIVE, workers=2, on_progress=lambda done, total: seen.append((done, total)))
 
     assert seen == [(done, 5) for done in range(6)]
 
 
 @stubbed
-def test_a_stop_set_before_stops_the_line() -> None:
+def test_a_stop_set_before_stops_the_profile() -> None:
     stop = threading.Event()
     stop.set()
 
     with pytest.raises(Stopped):
-        model_line(FIVE, workers=2, stop=stop)
+        model_profile(FIVE, workers=2, stop=stop)
 
 
 @pytest.mark.parametrize(
@@ -238,12 +239,14 @@ def test_a_stop_set_before_stops_the_line() -> None:
         pytest.param({"shots": Shots(positions_m=())}, "Place a shot first", id="no shot"),
     ],
 )
-def test_a_line_without_receivers_or_shots_is_not_made(changes: dict[str, Any], said: str) -> None:
+def test_a_profile_without_receivers_or_shots_is_not_modeled(
+    changes: dict[str, Any], said: str
+) -> None:
     with pytest.raises(ValueError, match=said):
-        model_line(changed(FIVE, **changes), workers=1)
+        model_profile(changed(FIVE, **changes), workers=1)
 
 
-def test_a_line_is_checked_and_timed_on_the_runs_model_line_makes(
+def test_a_profile_is_checked_and_timed_on_the_runs_of_model_profile(
     specfem_runs: list[runs.Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     timed: list[runs.Run] = []
@@ -253,37 +256,37 @@ def test_a_line_is_checked_and_timed_on_the_runs_model_line_makes(
         workers: int = 1,
         on_progress: ProgressCallback | None = None,  # noqa: ARG001
         stop: threading.Event | None = None,  # noqa: ARG001
-    ) -> MakingTime:
+    ) -> ModelingTime:
         timed.extend(given)
-        return runs.making_time(workers, len(given), 0, [])
+        return runs.modeling_time(workers, len(given), 0, [])
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
 
-    line = check_line(FIVE, 2, frame_count=4)
-    model_line(FIVE, 2, frame_count=4, on_waves=lambda _run, _waves: None)
+    checked = check_profile(FIVE, 2, frame_count=4)
+    model_profile(FIVE, 2, frame_count=4, on_waves=lambda _run, _waves: None)
 
     assert [run.key for run in timed] == [run.key for run in specfem_runs]
-    assert [check.name for check in line.checks] == [
+    assert [check.name for check in checked.checks] == [
         "Mesh resolution", "Element shapes", "Time step", "Edges", "Time to model",
     ]  # fmt: skip
-    making = line.making_time
-    assert making is not None and (making.cores, making.run_count) == (2, 5)
-    assert making.preparing_s > 0.0
-    assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
+    modeling_time = checked.modeling_time
+    assert modeling_time is not None and (modeling_time.cores, modeling_time.run_count) == (2, 5)
+    assert modeling_time.preparing_s > 0.0
+    assert abs(modeling_time.duration_s - modeling_time.preparing_s) < DURATION_MARGIN_S
 
 
-def test_a_line_checked_untimed_is_meshed_and_checked_its_making_never_tried(
+def test_a_profile_checked_untimed_is_meshed_and_checked_its_modeling_never_tried(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def time_runs(*_: object) -> MakingTime:
+    def time_runs(*_: object) -> ModelingTime:
         raise AssertionError("tried")
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
 
-    line = check_line(FIVE, 1, timed=False)
+    checked = check_profile(FIVE, 1, timed=False)
 
-    assert line.making_time is None
-    assert [check.name for check in line.checks] == [
+    assert checked.modeling_time is None
+    assert [check.name for check in checked.checks] == [
         "Mesh resolution",
         "Element shapes",
         "Time step",
@@ -306,15 +309,15 @@ def test_a_drawing_with_cells_of_no_ground_is_checked_by_its_grid_alone(
     ground_grid(sunken, axes(drawing)[0], 0.25, 20.0).save(tmp_path / "under.hdf5")
     drawing.save(tmp_path / "drawing.json")
 
-    line = check_line(changed(FIVE, ground=DrawingFile(path=tmp_path / "drawing.json")), 1)
+    checked = check_profile(changed(FIVE, ground=DrawingFile(path=tmp_path / "drawing.json")), 1)
 
-    assert line.making_time is None
-    assert [(check.name, check.verdict) for check in line.checks] == [("Ground", "fails")]
+    assert checked.modeling_time is None
+    assert [(check.name, check.verdict) for check in checked.checks] == [("Ground", "fails")]
     assert re.fullmatch(
         r"\d+ grid cells have no ground \(x -20 to 40 m, depth 0 to 1\.75 m\)\. Cover them with a "
         r"shape\. The meshes are checked once this is fixed\.",
-        line.checks[0].found,
-    ), line.checks[0].found
+        checked.checks[0].found,
+    ), checked.checks[0].found
     # Covered: the drawing's Ground holds, first among its checks.
     rock = Elastic(shear_velocity_m_per_s=300.0, compressional_velocity_m_per_s=600.0,
                    density_kg_per_m3=1_900.0)  # fmt: skip
@@ -326,7 +329,7 @@ def test_a_drawing_with_cells_of_no_ground_is_checked_by_its_grid_alone(
         FIVE, ground=DrawingFile(path=tmp_path / "drawing.json"), shots__every=None,
         shots__positions_m=(2.0,),
     )  # fmt: skip
-    whole = check_line(one_shot, 1, timed=False)
+    whole = check_profile(one_shot, 1, timed=False)
     assert [check.name for check in whole.checks] == [
         "Ground", "Mesh resolution", "Element shapes", "Time step", "Edges",
     ]  # fmt: skip
@@ -340,14 +343,14 @@ def test_a_drawing_with_cells_of_no_ground_is_checked_by_its_grid_alone(
         pytest.param({"shots": Shots(positions_m=())}, "Place a shot first", id="no shot"),
     ],
 )
-def test_a_line_without_receivers_or_shots_is_refused_its_check_as_its_making(
+def test_a_profile_without_receivers_or_shots_is_refused_its_check_as_its_modeling(
     changes: dict[str, Any], said: str
 ) -> None:
     with pytest.raises(ValueError, match=said):
-        check_line(changed(FIVE, **changes), 1)
+        check_profile(changed(FIVE, **changes), 1)
 
 
-def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
+def test_a_stop_set_midway_stops_the_profile_before_its_last_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The stub's second run, where it begins before the stop is heard, ends once the first one's
@@ -378,24 +381,24 @@ def test_a_stop_set_midway_stops_the_line_before_its_last_runs(
 
     monkeypatch.setattr(shots, "simulate", simulate)
     with pytest.raises(Stopped):
-        model_line(FIVE, workers=1, on_progress=progress, stop=stop)
+        model_profile(FIVE, workers=1, on_progress=progress, stop=stop)
 
     assert len(began) <= 2 and max(seen) <= 2
 
 
-def _made_with_waves(
-    description: LineDescription, frame_count: int = 5
-) -> tuple[ModeledLine, list[tuple[MeshedRun, Wavefield]]]:
-    """The line `description` describes made with its runs' waves, `frame_count` frames each, and
-    those waves, each with its run's mesh, as the making hands them over."""
+def _modeled_with_waves(
+    description: ProfileDescription, frame_count: int = 5
+) -> tuple[ModeledProfile, list[tuple[MeshedRun, Wavefield]]]:
+    """The profile `description` describes modeled with its runs' waves, `frame_count` frames each,
+    and those waves, each with its run's mesh, as the modeling hands them over."""
     handed: list[tuple[MeshedRun, Wavefield]] = []
-    line = model_line(
+    profile = model_profile(
         description,
         workers=1,
         frame_count=frame_count,
         on_waves=lambda run, waves: handed.append((run, waves)),
     )
-    return line, handed
+    return profile, handed
 
 
 TWO_SHOTS = changed(QUIET, shots__every=None, shots__positions_m=(-2.0, 13.0))
@@ -403,16 +406,16 @@ TWO_SHOTS = changed(QUIET, shots__every=None, shots__positions_m=(-2.0, 13.0))
 
 @stubbed
 @pytest.mark.parametrize("ground", [BASE.ground, FAULT], ids=["same_all_along", "changing"])
-def test_a_line_hands_each_runs_waves_over_with_its_mesh_its_records_unchanged(
+def test_a_profile_hands_each_runs_waves_over_with_its_mesh_its_records_unchanged(
     ground: ColumnGround | ChangingGround,
 ) -> None:
     description = changed(TWO_SHOTS, ground=ground)
 
-    line, handed = _made_with_waves(description)
+    profile, handed = _modeled_with_waves(description)
 
-    assert [run for run, _ in handed] == list(line.meshes)
+    assert [run for run, _ in handed] == list(profile.meshes)
     assert all(waves.times_s.size == 5 for _, waves in handed)
-    assert line.records == model_line(description, workers=1).records
+    assert profile.records == model_profile(description, workers=1).records
 
 
 @stubbed
@@ -424,14 +427,14 @@ def test_a_shots_waves_are_its_runs_dumps_over_the_section_at_its_times_in_its_r
 ) -> None:
     # The second of two shots, at 13 m, its trigger error its time in its record: a ground the
     # same all along runs one side of it, joined to its mirror; one that changes, its section. Its
-    # run made alone is the line's making's own run, its waves the same.
+    # run modeled alone is the profile's modeling's own run, its waves the same.
     description = changed(TWO_SHOTS, ground=ground)
-    line, handed = _made_with_waves(description)
+    profile, handed = _modeled_with_waves(description)
 
     run, run_waves = shot_run_waves(description, 1, 5)
 
     assert (run, run_waves) in handed and 1 in run.shot_indices and run.folded == folded
-    shot = line.drew.shots[1]
+    shot = profile.drew.shots[1]
     wavefield = shot_waves(run_waves, shot.position_m, shot.time_s, description.source.wavelet)
     positions_m = wavefield.positions_m
     assert positions_m[0] < 0.0 and positions_m[-1] > 11.0 + 2.0  # past the receivers
@@ -452,7 +455,7 @@ def test_a_shots_waves_are_its_runs_dumps_over_the_section_at_its_times_in_its_r
     )  # the ring, downward positive
 
 
-def test_a_shots_run_refuses_a_shot_the_line_does_not_hold() -> None:
+def test_a_shots_run_refuses_a_shot_the_profile_does_not_hold() -> None:
     with pytest.raises(ValueError, match="one of the 2 shots'"):
         shot_run_waves(TWO_SHOTS, 2, 5)
 
@@ -462,7 +465,7 @@ def test_a_shots_run_refuses_a_shot_the_line_does_not_hold() -> None:
 
 @pytest.mark.slow
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
-def test_a_line_is_the_same_from_its_cache_and_run_again(
+def test_a_profile_is_the_same_from_its_cache_and_run_again(
     tmp_path: Path, specfem2d_cache: Path, geometry: Literal["axisymmetric", "plane_strain"]
 ) -> None:
     description = changed(FILE, specfem2d=Specfem2D(geometry=geometry, source_type="vertical"))
@@ -470,7 +473,7 @@ def test_a_line_is_the_same_from_its_cache_and_run_again(
     for folder in folders:
         if folder.name == "again":
             shutil.rmtree(specfem2d_cache)
-        write_line(model_line(description, workers=1), folder)
+        write_modeled_profile(model_profile(description, workers=1), folder)
     written = [
         {
             path.relative_to(folder): path.read_bytes()
@@ -483,29 +486,29 @@ def test_a_line_is_the_same_from_its_cache_and_run_again(
 
 
 # A layer over a half-space: its Rayleigh waves' mode 0 by sigpipe's dispersion forward, which an
-# elastic run of SPECFEM2D must image where three wavelengths fit the line (the physics test's,
+# elastic run of SPECFEM2D must image where three wavelengths fit the profile (the physics test's,
 # axisymmetric: no frequency beyond MODE_0_TOLERANCE).
 LAYER = layered((5.0, 1_000.0), (150.0, 450.0), (300.0, 900.0), (1_800.0, 2_000.0))
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("specfem2d_cache")
-def test_a_small_elastic_line_images_its_columns_mode_0() -> None:
+def test_a_small_elastic_profile_images_its_columns_mode_0() -> None:
     receiver_count, spacing_m = 48, 1.0
-    description = LineDescription(
+    description = ProfileDescription(
         ground=ColumnGround(column=LAYER),
         quality_factor=None,
         receivers=Receivers(count=receiver_count, spacing_m=spacing_m),
         shots=Shots(positions_m=(-5.0,)),
         record=Recording(duration_s=1.5, sampling_frequency_hz=1_000.0, quantity="displacement"),
         source=ShotSource(wavelet=BandWavelet(min_frequency_hz=5.0, max_frequency_hz=50.0)),
-        noise=LineNoise(clean=True),
+        noise=ProfileNoise(clean=True),
         specfem2d=AXISYMMETRIC,
     )
 
-    line = model_line(description, workers=1)
+    profile = model_profile(description, workers=1)
 
-    (stream,) = line.records.values()
+    (stream,) = profile.records.values()
     image = dispersion_phase_shift(
         stream,
         wave_type="rayleigh",
@@ -533,32 +536,32 @@ def test_a_small_elastic_line_images_its_columns_mode_0() -> None:
 @pytest.mark.slow
 @pytest.mark.usefixtures("specfem2d_cache")
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
-def test_a_small_lines_wavefield_leaves_its_shot(
+def test_a_small_profiles_wavefield_leaves_its_shot(
     geometry: Literal["axisymmetric", "plane_strain"],
 ) -> None:
     # LAYER's waves from a shot 2 m before 12 receivers, 20 frames of the run (a frame every
-    # 28 ms), made with the line: in the first, none past where its fastest wave could be (the
+    # 28 ms), modeled with the profile: in the first, none past where its fastest wave could be (the
     # half-space's P, 900 m/s, 25 m from the shot); then they reach farther from frame to frame.
-    # The line's record made with them is its record made without: the dumps change no run.
-    description = LineDescription(
+    # The profile's record modeled with them is its record modeled without: the dumps change no run.
+    description = ProfileDescription(
         ground=ColumnGround(column=LAYER),
         quality_factor=30.0,
         receivers=Receivers(count=12, spacing_m=1.0),
         shots=Shots(positions_m=(-2.0,)),
         record=Recording(duration_s=0.5, sampling_frequency_hz=1_000.0, quantity="velocity"),
         source=ShotSource(wavelet=BandWavelet(min_frequency_hz=10.0, max_frequency_hz=30.0)),
-        noise=LineNoise(clean=True),
+        noise=ProfileNoise(clean=True),
         specfem2d=Specfem2D(geometry=geometry, source_type="vertical"),
     )
 
-    line, ((_, run_waves),) = _made_with_waves(description, 20)
+    profile, ((_, run_waves),) = _modeled_with_waves(description, 20)
 
-    shot = line.drew.shots[0]
+    shot = profile.drew.shots[0]
     wavefield = shot_waves(run_waves, shot.position_m, shot.time_s, description.source.wavelet)
-    (waves_record,) = line.records.values()
-    (line_record,) = model_line(description, workers=1).records.values()
-    peak = float(np.abs(line_record.amplitudes).max())
-    np.testing.assert_allclose(waves_record.amplitudes, line_record.amplitudes, atol=1e-6 * peak)
+    (waves_record,) = profile.records.values()
+    (profile_record,) = model_profile(description, workers=1).records.values()
+    peak = float(np.abs(profile_record.amplitudes).max())
+    np.testing.assert_allclose(waves_record.amplitudes, profile_record.amplitudes, atol=1e-6 * peak)
     motions = np.nan_to_num(
         np.hypot(wavefield.vertical_amplitudes, wavefield.horizontal_amplitudes)
     )

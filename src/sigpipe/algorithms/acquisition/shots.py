@@ -1,6 +1,6 @@
-"""Where a line's shots stand and when each fires: one past each end of the receivers, a given
+"""Where a profile's shots stand and when each fires: one past each end of the receivers, a given
 number of spacings out, or 1 to END_SHOT_SPACING_COUNTS' most (drawn for each end); the interior
-shots at each receiver `every`, 2·`every`, ... inside the line, or, `between`, half-way through
+shots at each receiver `every`, 2·`every`, ... inside the profile, or, `between`, half-way through
 the gap before each such receiver (the end shots then half a spacing less out); each shot at its
 trigger error in its record, drawn between two bounds.
 Every draw comes from the numpy Generator it is given, so a seed gives the same shots to the last
@@ -17,8 +17,8 @@ END_SHOT_SPACING_COUNTS = (1, 10)
 def interior_shot_positions_m(
     receiver_positions_m: Sequence[float], every: int, between: bool
 ) -> tuple[float, ...]:
-    """The interior shots' positions (m along the line): at each receiver `every`, 2·`every`, ...
-    inside the line, or, `between`, half-way through the gap before each such receiver."""
+    """The interior shots' positions (m along the profile): at each receiver `every`, 2·`every`, ...
+    inside the profile, or, `between`, half-way through the gap before each such receiver."""
     last = len(receiver_positions_m) - 1
     if between:
         return tuple(
@@ -36,7 +36,7 @@ def shot_positions_m(
     end_spacing_count: int | None,
     rng: np.random.Generator,
 ) -> tuple[float, ...]:
-    """The shots' positions (m along the line) in order: one past each end, `end_spacing_count`
+    """The shots' positions (m along the profile) in order: one past each end, `end_spacing_count`
     spacings out (None: whole spacings out drawn from `rng` for each end; half a spacing less
     `between` receivers either way), and the interior shots (interior_shot_positions_m; none where
     `every` is None)."""

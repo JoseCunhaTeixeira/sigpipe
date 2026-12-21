@@ -1,8 +1,8 @@
-"""The full-wave shots: SPECFEM2D's (runs) for a line's shots, made together, their runs at once: the
-records, and each run's mesh placed along the line with the shots it makes (meshed_runs: each
-meshed once), and where asked each run's waves (the last point says how); or the run that makes one
-shot, made alone with its waves (shot_run_waves). SPECFEM2D is sigpipe's one waveform forward
-model, active shots only.
+"""The full-wave shots: SPECFEM2D's (runs) for a profile's shots, modeled together, their runs at
+once: the records, and each run's mesh placed along the profile with the shots it models
+(meshed_runs: each meshed once), and where asked each run's waves (the last point says how); or the
+run that models one shot, modeled alone with its waves (shot_run_waves). SPECFEM2D is sigpipe's one
+waveform forward model, active shots only.
 
 - A shot and each receiver stand at their depths below the ground's surface where they are (0: on
   it). A receiver reads the station at its offset from the shot and at its depth, where it is; one
@@ -11,28 +11,28 @@ model, active shots only.
   then lacks it. One above or below a buried shot records, in plane strain: the axisymmetric mesh
   takes no station on its axis.
 - Axisymmetric (the settings' geometry), a shot is a point source on the axis of one mesh
-  (mesh.side_mesh), its ground spun round it: the line's, which must be the same all along
-  (`unchanged`). A ground that changes along the line is refused before any run: it is run in
+  (mesh.side_mesh), its ground spun round it: the profile's, which must be the same all along
+  (`unchanged`). A ground that changes along the profile is refused before any run: it is run in
   plane strain.
 - In plane strain, a shot is one run over the section around it (mesh.section_mesh), its source a
   force per metre across the section: its record is a line source's, and its waves spread less
   than a point source's (body waves as 1/√r, not 1/r; surface waves not at all, not as 1/√r: they
   fall by attenuation alone).
-- A ground that is one column all along the line (`unchanged`: its columns the same and every
-  boundary its mesh follows level, which columns probed along the line miss between them) is run
+- A ground that is one column all along the profile (`unchanged`: its columns the same and every
+  boundary its mesh follows level, which columns probed along the profile miss between them) is run
   once for the shots at each depth, on its column (a drawing on itself, its lines where they are
   drawn): one run holds every distance and depth those shots' receivers need (a run
   `folded`: a receiver read by its distance from the shot, either side, the motion across the shot
   its mirror's, as the source's waves mirror: MIRROR_SIGNS). Spun about its shot, as far as the
   shot farthest from its frame's end (a drawing's), or under free edges, which reflect where they
-  stand, a run for the shots as far from it. In plane strain, a ground along the whole line under
+  stand, a run for the shots as far from it. In plane strain, a ground along the whole profile under
   C-PML alone: a folded run's other side is C-PML's layer, from an element past its shot, which
   absorbs there as the ground going on would; a drawing's shots, each over its frame, and those
   under Stacey's condition or free edges, which would send the shot's waves back, are each a run.
 - A run starts at the wavelet's onset, lead_time_s before its time zero (a band's: at it), and
   lasts the record's length from the time zero (run_duration). Then TAPER_FRACTION of that more
   (MIN_TAPER_SAMPLE_COUNT samples at least), over which its waves are tapered out: they end at 0
-  before they are differentiated and delayed, whether the record ends after them or not. A line's
+  before they are differentiated and delayed, whether the record ends after them or not. A profile's
   clean twin, its other noise draws and its other quantities read the same runs.
 - The record is the run's vertical displacement at the receivers, or its velocity or acceleration
   (the record's quantity): the displacement differentiated there once or twice (`derivative`). It
@@ -40,11 +40,11 @@ model, active shots only.
   onset, what comes before the record's start dropped). Its amplitude is SPECFEM2D's own for a
   vertical force of 1 N (runs.AXISYMMETRIC_FORCE_FACTOR).
 - Waves are asked by a frame count and where they go (on_waves): the runs then dump their
-  wavefield that many times, of the record's quantity (runs.Frames), and once they are made each
+  wavefield that many times, of the record's quantity (runs.Frames), and once they are modeled each
   run's waves are handed over with its mesh, its dumps on a grid over its section from its shot, at
   their times from its start (wavefields.run_wavefield; a shot's, at its place and time in its
   record: wavefields.shot_waves). A run with frames is another run than one without them (its
-  files differ): asked with waves, a line's runs are run again once."""
+  files differ): asked with waves, a profile's runs are run again once."""
 
 import math
 import threading
@@ -101,7 +101,7 @@ TAPER_FRACTION = 0.1
 MIN_TAPER_SAMPLE_COUNT = 64
 # Distances are rounded to this many decimals (m) to be read as one station.
 _DISTANCE_DECIMAL_COUNT = 9
-# The step (m) a ground is probed at to tell whether it is one column all along the line.
+# The step (m) a ground is probed at to tell whether it is one column all along the profile.
 _PROBE_STEP_M = 0.25
 
 # A column's layers, what its waves depend on (not its position nor its spread): their thicknesses,
@@ -130,15 +130,15 @@ def full_wave_shots(
     places: shot_places), at its time in it (`shot_times_s`, one an acquisition), the ground's
     motion `quantity` from `wavelet`'s force, `duration_s` (s) long at `sampling_frequency_hz`
     (Hz), its receivers those that record it (shot_stream); and the runs' meshes, each placed along
-    the line with the shots it makes; each run's waves, `frame_count` frames, handed to `on_waves`
-    where asked (synthesize_shots). ValueError for acquisitions that do not share their receivers,
-    a place above the ground's surface, and synthesize_shots'."""
+    the profile with the shots it models; each run's waves, `frame_count` frames, handed to
+    `on_waves` where asked (synthesize_shots). ValueError for acquisitions that do not share their
+    receivers, a place above the ground's surface, and synthesize_shots'."""
     if len(shot_times_s) != len(acquisitions):
         raise ValueError(f"{len(shot_times_s)} shot times for {len(acquisitions)} acquisitions")
     if not acquisitions:
         return [], []
     places = shot_places(ground, acquisitions)
-    made, meshed = synthesize_shots(
+    modeled, meshed = synthesize_shots(
         ground,
         *places,
         sampling_frequency_hz,
@@ -156,7 +156,7 @@ def full_wave_shots(
     )
     return [
         shot_stream(traces, acquisition, depth_m, places[3], sampling_frequency_hz, quantity)
-        for traces, acquisition, depth_m in zip(made, acquisitions, places[1], strict=True)
+        for traces, acquisition, depth_m in zip(modeled, acquisitions, places[1], strict=True)
     ], meshed
 
 
@@ -174,8 +174,8 @@ def full_wave_run_waves(
     stop: threading.Event | None = None,
     workers: int = 1,
 ) -> tuple[MeshedRun, Wavefield]:
-    """The run that makes the shot of `acquisitions`' acquisition `shot_index` (from 0), as
-    full_wave_shots makes it of the other arguments, made alone with its waves, `frame_count`
+    """The run that models the shot of `acquisitions`' acquisition `shot_index` (from 0), as
+    full_wave_shots models it from the other arguments, modeled alone with its waves, `frame_count`
     frames, on the `workers` cores (shot_run_waves, at the acquisitions' places: shot_places).
     `stop`, once set, ends it (sigpipe.running.tasks.Stopped)."""
     return shot_run_waves(
@@ -198,11 +198,12 @@ def shot_places(
     ground: ModeledGround, acquisitions: Sequence[LinearAcquisition]
 ) -> tuple[list[float], list[float], np.ndarray, np.ndarray]:
     """The shots' positions along `ground` and depths below its surface there (m), and their
-    receivers', which the `acquisitions` share as a line's do (depth_below_surface: ValueError for
-    a place above the surface; ValueError for acquisitions that do not share their receivers)."""
+    receivers', which the `acquisitions` share as a profile's do (depth_below_surface: ValueError
+    for a place above the surface; ValueError for acquisitions that do not share their
+    receivers)."""
     receivers = acquisitions[0].receivers if acquisitions else ()
     if any(not same_points(acquisition.receivers, receivers) for acquisition in acquisitions):
-        raise ValueError("SPECFEM2D's shots of a line share their receivers: these do not")
+        raise ValueError("SPECFEM2D's shots of a profile share their receivers: these do not")
     return (
         [acquisition.source.x_m for acquisition in acquisitions],
         [depth_below_surface(ground, acquisition.source) for acquisition in acquisitions],
@@ -245,8 +246,8 @@ def recorded(
     receiver_positions_m: np.ndarray,
     receiver_depths_m: np.ndarray,
 ) -> np.ndarray:
-    """Which receivers (at `receiver_positions_m` along the line and `receiver_depths_m` below the
-    surface, m) record the shot at `source_position_m` and `source_depth_m`: all but one at the
+    """Which receivers (at `receiver_positions_m` along the profile and `receiver_depths_m` below
+    the surface, m) record the shot at `source_position_m` and `source_depth_m`: all but one at the
     source's point (at_source_point), where the waves are singular."""
     return ~at_source_point(
         source_position_m, source_depth_m, receiver_positions_m, receiver_depths_m
@@ -278,19 +279,19 @@ def synthesize_shots(
     by the receivers at `receiver_positions_m` and `receiver_depths_m` that record each (recorded:
     one at the source's point left out), each `duration_s` (s) long
     at `sampling_frequency_hz`, their waves SPECFEM2D's by the `settings` (the module says how) and
-    damped by `quality_factor` (None: elastic; runs.prepare), their runs made on the `workers`
+    damped by `quality_factor` (None: elastic; runs.prepare), their runs modeled on the `workers`
     cores, their progress told and a stop heard (runs.simulate); and their runs' meshes, each
     meshed once, on the `workers` cores too (meshed_runs). Where `frame_count` is given, each
     run's waves, that many frames of the records' `quantity`, handed to `on_waves(run, waves)`
-    with its mesh once the runs are made (the module says how; the stop heard between them).
+    with its mesh once the runs are modeled (the module says how; the stop heard between them).
     ValueError before any run for an axisymmetric geometry on a ground that changes along the
-    line, for fewer than one core, and for a frame count without on_waves or on_waves without
+    profile, for fewer than one core, and for a frame count without on_waves or on_waves without
     one."""
     if (frame_count is None) != (on_waves is None):
         raise ValueError(
             "Waves are asked with frame_count and on_waves together: give both, or neither"
         )
-    plans, run_rows, meshed, runs = _line_runs(
+    plans, run_rows, meshed, runs = _profile_runs(
         ground,
         source_positions_m,
         source_depths_m,
@@ -356,9 +357,9 @@ def shot_run_waves(
     stop: threading.Event | None = None,
     workers: int = 1,
 ) -> tuple[MeshedRun, Wavefield]:
-    """The run that makes shot `shot_index` (from 0) of the shots synthesize_shots makes of the same
-    arguments, made alone with its waves, `frame_count` frames of the records' `quantity`, on the
-    `workers` cores (runs.simulate): its mesh placed along the line and its waves, as
+    """The run that models shot `shot_index` (from 0) of the shots synthesize_shots models from the
+    same arguments, modeled alone with its waves, `frame_count` frames of the records' `quantity`,
+    on the `workers` cores (runs.simulate): its mesh placed along the profile and its waves, as
     synthesize_shots hands them over (the module says how). ValueError for a shot the shots do not
     hold, and synthesize_shots' and runs.prepare's; `stop`, once set, ends the run
     (sigpipe.running.tasks.Stopped)."""
@@ -381,23 +382,23 @@ def shot_run_waves(
         plans[run_index], meshed.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s,
         settings, Frames(frame_count=frame_count, quantity=quantity),
     )  # fmt: skip
-    made: list[tuple[MeshedRun, Wavefield]] = []
+    modeled: list[tuple[MeshedRun, Wavefield]] = []
     simulate(
         [run],
         workers,
         stop=stop,
         on_frames=_waves_handed(
-            lambda one, waves: made.append((one, waves)),
+            lambda one, waves: modeled.append((one, waves)),
             [run],
             [meshed],
             settings.source_type,
             quantity,
         ),
     )
-    return made[0]
+    return modeled[0]
 
 
-def _line_runs(
+def _profile_runs(
     ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
@@ -413,7 +414,7 @@ def _line_runs(
     on_meshed: ProgressCallback | None,
     stop: threading.Event | None,
 ) -> tuple[list[RunPlan], list[tuple[int, np.ndarray]], list[MeshedRun], list[Run]]:
-    """The runs synthesize_shots makes of the same arguments: their plans and each shot's run and
+    """The runs synthesize_shots builds from the same arguments: their plans and each shot's run and
     rows (shot_runs), their meshes on the `workers` cores (meshed_runs, telling `on_meshed` and
     hearing `stop`), and the runs prepared, dumping their wavefield as `frames` say. ValueError
     for fewer than one core, before any meshing."""
@@ -507,7 +508,7 @@ def shot_record(
     quantity: MotionQuantity,
 ) -> np.ndarray:
     """The record (receivers, samples; float64) of the shot at `source_position_m` (m along the
-    line) at `shot_time_s` (s) in it, from 0 to `duration_s` (s, its last sample's time, as a
+    profile) at `shot_time_s` (s) in it, from 0 to `duration_s` (s, its last sample's time, as a
     read record's) at `sampling_frequency_hz`, of its run's `seismograms` at its receivers (at
     `receiver_positions_m`, in their order; runs.simulate's, of `wavelet`'s force): those across
     the shot their mirror's motion as `source_type`'s waves mirror it where the run is `folded`
@@ -538,20 +539,20 @@ def shot_runs(
     receiver_depths_m: np.ndarray,
     settings: Specfem2D,
 ) -> tuple[list[RunPlan], list[tuple[int, np.ndarray]]]:
-    """The runs that make the shots at `source_positions_m` (m along `ground`) and
+    """The runs that model the shots at `source_positions_m` (m along `ground`) and
     `source_depths_m` (m below its surface there) read at `receiver_positions_m` and
-    `receiver_depths_m`, and for each shot the run it is made by and the rows of that run's
+    `receiver_depths_m`, and for each shot the run it is modeled by and the rows of that run's
     stations its receivers read (those that record it: recorded). In plane strain, each shot of a
-    drawing, of a ground that changes along the line, or of any ground under Stacey's condition or
-    free edges, is one run over the section around it, a drawing's covering its frame whole, its
+    drawing, of a ground that changes along the profile, or of any ground under Stacey's condition
+    or free edges, is one run over the section around it, a drawing's covering its frame whole, its
     PML at the frame's sides and bottom. A run spun about its shot (axisymmetric), or under C-PML
-    one of a ground along the whole line that is one column all along, makes the shots at each
+    one of a ground along the whole profile that is one column all along, models the shots at each
     depth (within POSITION_MARGIN_M), its stations every distance and depth those shots need
     (folded), a drawing's out to the frame's end farthest from any of them: a folded run's other
     side is its C-PML from an element past its shot, which absorbs there as the ground going on
-    would. Free edges reflect where they stand: spun about its shot, a drawing's run then makes the
+    would. Free edges reflect where they stand: spun about its shot, a drawing's run then models the
     shots at a depth as far from that end (a shot and its mirror across the frame's middle).
-    ValueError for an axisymmetric geometry on a ground that changes along the line: it is run in
+    ValueError for an axisymmetric geometry on a ground that changes along the profile: it is run in
     plane strain (the settings' geometry)."""
     receiver_positions_m = np.asarray(receiver_positions_m)
     receiver_depths_m = np.asarray(receiver_depths_m, dtype=float)
@@ -678,8 +679,8 @@ def _plan(
 
 
 def station_positions(source_position_m: float, receiver_positions_m: np.ndarray) -> np.ndarray:
-    """The station each receiver at `receiver_positions_m` (m along the line) reads for the shot at
-    `source_position_m` (m): its offset from the shot (m, signed: across a section, distances
+    """The station each receiver at `receiver_positions_m` (m along the profile) reads for the shot
+    at `source_position_m` (m): its offset from the shot (m, signed: across a section, distances
     on a side), where it is, rounded to be read as one station."""
     offsets_m = np.asarray(receiver_positions_m, dtype=float) - source_position_m
     return np.round(offsets_m, _DISTANCE_DECIMAL_COUNT)
@@ -721,8 +722,8 @@ def meshed_runs(
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> list[MeshedRun]:
-    """Each run of `plans` meshed (run_mesh) and placed along the line: its shot's position, its
-    source and stations where the run places them (runs.run_places), the shots it makes (those
+    """Each run of `plans` meshed (run_mesh) and placed along the profile: its shot's position, its
+    source and stations where the run places them (runs.run_places), the shots it models (those
     `run_rows`, shot_runs' for each shot, give it), whether it is folded (its plan's) and the
     settings' absorbing boundary; meshed `workers` at once, each in a process of its own where
     more than one (Gmsh's meshes the same as one by one), `on_progress(done, total)` told first
@@ -759,14 +760,14 @@ def meshed_runs(
 
 
 def _shot_indices(run_rows: Sequence[tuple[int, np.ndarray]], index: int) -> tuple[int, ...]:
-    """The shots run `index` makes, those `run_rows` (shot_runs' for each shot) give it."""
+    """The shots run `index` models, those `run_rows` (shot_runs' for each shot) give it."""
     return tuple(shot for shot, (run_index, _) in enumerate(run_rows) if run_index == index)
 
 
 def _meshed_run(
     plan: RunPlan, shot_indices: tuple[int, ...], wavelet: Wavelet, settings: Specfem2D
 ) -> MeshedRun:
-    """The run of `plan`, which makes the shots `shot_indices`, meshed and placed along the line
+    """The run of `plan`, which models the shots `shot_indices`, meshed and placed along the profile
     (meshed_runs says how)."""
     mesh = run_mesh(plan, wavelet, settings)
     source_m, stations_m = run_places(
@@ -810,7 +811,7 @@ def run_duration(wavelet: Wavelet, duration_s: float, sampling_frequency_hz: flo
 
 
 def unchanged(ground: ModeledGround) -> bool:
-    """Whether `ground` is one column all along the line: everywhere (no span), or over the span
+    """Whether `ground` is one column all along the profile: everywhere (no span), or over the span
     it changes within and a step past its ends, its layers and its surface's elevation the same at
     every _PROBE_STEP_M (m) and every boundary a mesh of it follows level (none closed, none
     vertical): the columns probed miss what changes between them, a bump or a small shape."""
@@ -833,7 +834,7 @@ def unchanged(ground: ModeledGround) -> bool:
 
 
 def _one_column(ground: ModeledGround) -> ModeledGround:
-    """What the run of `ground`, one column all along the line (unchanged), meshes: its column,
+    """What the run of `ground`, one column all along the profile (unchanged), meshes: its column,
     whose layers the mesh follows, or a drawing itself, the mesh following its lines and reading a
     soil at each of its points (its column holds a soil as thin layers)."""
     return ground if isinstance(ground, DrawnGround) else ground.column(0.0)

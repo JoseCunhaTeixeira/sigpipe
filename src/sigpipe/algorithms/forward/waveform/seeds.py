@@ -1,6 +1,6 @@
-"""A synthetic line's random parts, each drawing from a stream of its own: the stream of the
-line's seed keyed by the part (Draw) and its place (a record's number), so that one part's options
-never move another's draws."""
+"""A synthetic profile's random parts, each drawing from a stream of its own: the stream of the
+profile's seed keyed by the part (Draw) and its place (a record's number), so that one part's
+options never move another's draws."""
 
 from enum import IntEnum
 
@@ -8,7 +8,7 @@ import numpy as np
 
 
 class Draw(IntEnum):
-    """The random parts of a line, each its streams' key."""
+    """The random parts of a profile, each its streams' key."""
 
     SHOTS = 1  # the end shots' places
     BAD_TRACES = 2  # the bad traces' parameters

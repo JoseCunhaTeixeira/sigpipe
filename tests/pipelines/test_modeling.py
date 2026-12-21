@@ -1,12 +1,13 @@
-"""The modeling step (pipelines.steps.forward.FullWaveShots): a line's acquisitions to SPECFEM2D's
-records as Streams, its runs the stub's (conftest's specfem_runs), the shots made a few at once."""
+"""The modeling step (pipelines.steps.forward.FullWaveShots): a profile's acquisitions to
+SPECFEM2D's records as Streams, its runs the stub's (conftest's specfem_runs), the shots modeled a
+few at once."""
 
 import threading
 
 import numpy as np
 import pytest
 from layered_grounds import ABRUPT_GROUNDS
-from small_line import (
+from small_profile import (
     ACQUISITIONS,
     DURATION_S,
     QUALITY_FACTOR,
@@ -37,14 +38,14 @@ def _shots(
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
-    made, meshed = _shots(SHOTS, ACQUISITIONS)
+    modeled, meshed = _shots(SHOTS, ACQUISITIONS)
     expected, expected_meshed = synthesize_shots(
         SOIL, [-4.0, 26.0], [0.0, 0.0], RECEIVERS, np.zeros(RECEIVERS.size),
         SAMPLING_FREQUENCY_HZ, DURATION_S, WAVELET, QUALITY_FACTOR, [0.0, 0.004], PLANE_STRAIN,
         quantity="displacement",
     )  # fmt: skip
 
-    for stream, traces, given in zip(made, expected, ACQUISITIONS, strict=True):
+    for stream, traces, given in zip(modeled, expected, ACQUISITIONS, strict=True):
         np.testing.assert_array_equal(stream.amplitudes, traces.astype(np.float32))
         np.testing.assert_array_equal(
             stream.times_s, np.arange(traces.shape[1]) / SAMPLING_FREQUENCY_HZ
@@ -53,7 +54,7 @@ def test_specfem2d_shots_are_the_full_wave_algorithm_as_streams() -> None:
         assert stream.arrivals is None
     assert meshed == expected_meshed and [run.shot_indices for run in meshed] == [(0, 1)]
     assert [stream.amplitudes.tolist() for stream in SHOTS.run(ACQUISITIONS)] == [
-        stream.amplitudes.tolist() for stream in made
+        stream.amplitudes.tolist() for stream in modeled
     ]
     elsewhere = ACQUISITIONS[1].replace(receivers=ACQUISITIONS[0].receivers[1:])
     with pytest.raises(ValueError, match="receivers"):
@@ -75,7 +76,7 @@ def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
         ),
         ACQUISITIONS[1].replace(receivers=receivers),
     ]
-    made = SHOTS.run(buried)
+    modeled = SHOTS.run(buried)
 
     depths_m = np.zeros(RECEIVERS.size)
     depths_m[3] = 1.5
@@ -83,7 +84,7 @@ def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
         SOIL, [-4.0, 26.0], [2.0, 0.0], RECEIVERS, depths_m, SAMPLING_FREQUENCY_HZ, DURATION_S,
         WAVELET, QUALITY_FACTOR, [0.0, 0.004], PLANE_STRAIN, quantity="displacement",
     )  # fmt: skip
-    for stream, traces in zip(made, expected, strict=True):
+    for stream, traces in zip(modeled, expected, strict=True):
         np.testing.assert_array_equal(stream.amplitudes, traces.astype(np.float32))
     source_rows = specfem_runs[0].files["DATA/SOURCE"].decode().splitlines()
     assert "zs = -2.0" in source_rows
@@ -96,14 +97,14 @@ def test_specfem2d_shots_stand_at_their_places_depths_below_the_surface(
 
 @pytest.mark.usefixtures("specfem_runs")
 def test_specfem2d_shots_record_their_quantity() -> None:
-    made = SHOTS.replace(quantity="acceleration", shot_times_s=(0.0,)).run(ACQUISITIONS[:1])[0]
+    modeled = SHOTS.replace(quantity="acceleration", shot_times_s=(0.0,)).run(ACQUISITIONS[:1])[0]
 
     (traces,), _ = synthesize_shots(
         SOIL, [-4.0], [0.0], RECEIVERS, np.zeros(RECEIVERS.size), SAMPLING_FREQUENCY_HZ,
         DURATION_S, WAVELET, QUALITY_FACTOR, [0.0], PLANE_STRAIN, quantity="acceleration",
     )  # fmt: skip
-    np.testing.assert_array_equal(made.amplitudes, traces.astype(np.float32))
-    assert made.quantity == "acceleration"
+    np.testing.assert_array_equal(modeled.amplitudes, traces.astype(np.float32))
+    assert modeled.quantity == "acceleration"
 
 
 def test_specfem2d_shots_damp_their_waves_by_the_quality_factor(specfem_runs: list[Run]) -> None:
@@ -112,7 +113,7 @@ def test_specfem2d_shots_damp_their_waves_by_the_quality_factor(specfem_runs: li
     assert " 12.0 12.0 0 0" in specfem_runs[0].files["DATA/Par_file"].decode()
 
 
-def test_an_elastic_line_has_elastic_runs_and_takes_no_bulk_quality_factor(
+def test_an_elastic_profile_has_elastic_runs_and_takes_no_bulk_quality_factor(
     specfem_runs: list[Run],
 ) -> None:
     # No quality factor: no attenuation, every Q SPECFEM2D's none (9999), no files of Q.
@@ -123,7 +124,7 @@ def test_an_elastic_line_has_elastic_runs_and_takes_no_bulk_quality_factor(
     assert " 9999.0 9999.0 0 0" in run.files["DATA/Par_file"].decode()
     assert not [name for name in run.files if "Qmu" in name or "Qkappa" in name]
     bulk = PLANE_STRAIN.replace(bulk_quality_factor=50.0)
-    SHOTS.replace(settings=bulk)  # a bulk one is the attenuation's: a line that has one
+    SHOTS.replace(settings=bulk)  # a bulk one is the attenuation's: a profile that has one
     with pytest.raises(ValueError, match="takes no bulk_quality_factor"):
         SHOTS.replace(quality_factor=None, settings=bulk)
 
@@ -134,7 +135,7 @@ def test_specfem2d_shots_take_one_shot_time_an_acquisition() -> None:
 
 
 @pytest.mark.usefixtures("specfem_runs")
-def test_specfem2d_shots_made_a_few_at_once_are_those_made_one_by_one_their_progress_told() -> None:
+def test_specfem2d_shots_modeled_a_few_at_once_are_those_modeled_one_by_one_progress_told() -> None:
     # A step that runs long takes the workers, tells the progress and hears the stop its caller
     # set around it (running), as every step would.
     told: list[tuple[int, int]] = []

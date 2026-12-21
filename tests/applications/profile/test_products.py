@@ -1,12 +1,12 @@
-"""A line's products (sigpipe.applications.line.products): each mode's section under its mode's name, of one
-wave."""
+"""A profile's products (sigpipe.applications.profile.products): each mode's section under its
+mode's name, of one wave."""
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.applications.line.inversion import InversionComparisons
-from sigpipe.applications.line.picking import PseudoSections
+from sigpipe.applications.profile.inversion import InversionComparisons
+from sigpipe.applications.profile.picking import PseudoSections
 from sigpipe.objects.dispersion.dispersion import WaveType
 from sigpipe.objects.dispersion.sections import ComparisonGrids, PseudoSection
 
@@ -42,7 +42,7 @@ def _comparison(mode: int, wave_type: WaveType = "rayleigh") -> ComparisonGrids:
     )
 
 
-def test_a_lines_products_hold_one_wave_each_section_under_its_modes_name() -> None:
+def test_a_profiles_products_hold_one_wave_each_section_under_its_modes_name() -> None:
     PseudoSections(sections={"rayleigh_0": _pseudo(0), "rayleigh_2": _pseudo(2)})
     InversionComparisons(comparisons={"rayleigh_0": _comparison(0), "rayleigh_2": _comparison(2)})
 

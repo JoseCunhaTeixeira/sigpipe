@@ -1,4 +1,4 @@
-"""The line's runner: a profile run through a LineProcessing into a run's folder, in worker
+"""The profile's runner: a profile run through a ProfileProcessing into a run's folder, in worker
 processes; each record processed once, then each window on its processed records, each measured
 as it is made, the windows' units cached."""
 
@@ -15,7 +15,7 @@ from importlib.metadata import distribution, version
 from pathlib import Path
 
 from sigpipe.algorithms.acquisition.windowing import Geometry, apply_exclusions, build_windows
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     ERROR_LOG_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
@@ -26,7 +26,7 @@ from sigpipe.applications.line.folder import (
     window_folder,
     write_error_log,
 )
-from sigpipe.applications.line.manifest import (
+from sigpipe.applications.profile.manifest import (
     MANIFEST_FILE,
     InputFile,
     RecordOutcome,
@@ -34,14 +34,14 @@ from sigpipe.applications.line.manifest import (
     RunManifest,
     WindowOutcome,
 )
-from sigpipe.applications.line.measuring import (
+from sigpipe.applications.profile.measuring import (
     measure_records,
     measure_window,
     save_before_muting,
 )
-from sigpipe.applications.line.processing import (
-    LineProcessing,
-    check_line,
+from sigpipe.applications.profile.processing import (
+    ProfileProcessing,
+    check_profile,
     count_positions,
     read_record,
     window_records,
@@ -89,8 +89,8 @@ GEOMETRIES: dict[str, Geometry] = {
 }
 
 
-def run_line(
-    processing: LineProcessing,
+def run_profile(
+    processing: ProfileProcessing,
     profile: Profile,
     profile_folder: Path,
     runs_folder: Path,
@@ -104,7 +104,7 @@ def run_line(
     run folder in `runs_folder`, on `workers` processes; its manifest written, which records the
     versions of sigpipe and of `packages` (the application's) and how the run ended.
 
-    `processing` is checked first (check_line): nothing is written for one that does not fit. A
+    `processing` is checked first (check_profile): nothing is written for one that does not fit. A
     record or a window that fails does not stop the run: its error goes to run.json and to its
     folder's ERROR_LOG_FILE, and a window whose record failed fails with it. The run is being
     computed while it runs (computing: its lock held, being_computed says so), and its manifest
@@ -123,7 +123,7 @@ def run_line(
     stands.
     """
     profile_folder, runs_folder = profile_folder.resolve(), runs_folder.resolve()
-    check_line(processing, profile)
+    check_profile(processing, profile)
     windows = build_windows(profile, processing.windowing)
     inputs = input_files(profile, profile_folder)  # as they are when the run starts
     check(stop)
@@ -209,7 +209,7 @@ def write_manifest(
     run_folder: Path,
     profile: Profile,
     inputs: tuple[InputFile, ...],
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     started_at: datetime,
     records: tuple[RecordOutcome, ...],
     windows: tuple[WindowOutcome, ...],
@@ -265,14 +265,14 @@ def _input_file(folder: Path, name: str) -> InputFile:
 
 
 def preprocess_records(
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     profile: Profile,
     profile_folder: Path,
     run_folder: Path,
     workers: int,
     stop: threading.Event | None = None,
 ) -> tuple[RecordOutcome, ...]:
-    """Every record of `profile` (its file in `profile_folder`, read as the line reads it:
+    """Every record of `profile` (its file in `profile_folder`, read as the processing reads it:
     read_record) run through the records' steps once, into <run_folder>/records/<record>/, and
     measured there (measure_records: its report and its spectra).
 
@@ -317,7 +317,7 @@ def preprocess_records(
 
 
 def process_windows(
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     profile: Profile,
     windows: list[Window],
     records: tuple[RecordOutcome, ...],
@@ -476,7 +476,7 @@ def _finish(future: Future[float], folder: Path) -> tuple[float | None, str | No
 
 
 def _process_record(
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     record: Record,
     profile: Profile,
     profile_folder: Path,
@@ -494,7 +494,7 @@ def _process_record(
 
 
 def _process_window(
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     profile: Profile,
     window: Window,
     records_folder: Path,

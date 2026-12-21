@@ -1,4 +1,4 @@
-"""A line's profile: its records, each named by its file, and its receivers; its sampling
+"""A profile: its records, each named by its file, and its receivers; its sampling
 frequency, Nyquist frequency, receiver spacing and modes read from them."""
 
 import pytest
@@ -23,7 +23,7 @@ def _record(name: str, **changes: object) -> Record:
 def profile() -> Profile:
     """An active profile of two records at 500 Hz and four receivers 1.5 m apart."""
     return Profile(
-        name="line",
+        name="profile",
         kind=ProfileKind.ACTIVE,
         records=(_record("1.dat"), _record("2.dat", source=Coordinate(x_m=6.0, y_m=0.0, z_m=0.0))),
         receivers=tuple(Coordinate(x_m=x, y_m=0.0, z_m=0.0) for x in (0.0, 1.5, 3.0, 4.5)),
@@ -32,20 +32,20 @@ def profile() -> Profile:
 
 
 def test_a_profile_says_its_rate_nyquist_and_spacing() -> None:
-    line = profile()
-    assert line.receiver_spacing_m == 1.5
-    assert (line.sampling_frequency_hz, line.nyquist_frequency_hz) == (500.0, 250.0)
+    active = profile()
+    assert active.receiver_spacing_m == 1.5
+    assert (active.sampling_frequency_hz, active.nyquist_frequency_hz) == (500.0, 250.0)
 
 
 def test_a_profile_finds_a_record_by_its_files_name() -> None:
-    line = profile()
+    active = profile()
 
-    assert line.record("2.dat").source == Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
+    assert active.record("2.dat").source == Coordinate(x_m=6.0, y_m=0.0, z_m=0.0)
     with pytest.raises(
         ValueError,
-        match=r"Profile 'line' has no record '3\.dat'\. Its records are 1\.dat, 2\.dat\.",
+        match=r"Profile 'profile' has no record '3\.dat'\. Its records are 1\.dat, 2\.dat\.",
     ):
-        line.record("3.dat")
+        active.record("3.dat")
 
 
 @pytest.mark.parametrize("field", ["source", "trigger_time_s"])
@@ -59,7 +59,7 @@ def test_a_record_says_its_shot_and_its_trigger(field: str) -> None:
 
 def _three_receivers(trace_indices: tuple[int, ...]) -> Profile:
     return Profile(
-        name="line",
+        name="profile",
         kind=ProfileKind.ACTIVE,
         records=(_record("1.dat"),),
         receivers=tuple(Coordinate(x_m=x, y_m=0.0, z_m=0.0) for x in (0.0, 1.5, 3.0)),

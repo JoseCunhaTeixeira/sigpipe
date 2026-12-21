@@ -1,6 +1,6 @@
 """The pickers' settings: a box's bounds (Box) and the ridge tracker's (Picking), in units of the
 image (its noise floor, its receivers' spacing and aperture) and of velocity ratios, the same on
-every line."""
+every profile."""
 
 from typing import Self
 

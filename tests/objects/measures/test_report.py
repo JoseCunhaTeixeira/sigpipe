@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from sigpipe.applications.line.folder import STAGE_FILES
+from sigpipe.applications.profile.folder import STAGE_FILES
 from sigpipe.objects.measures.report import (
     BandFit,
     InversionMeasures,

@@ -3,9 +3,9 @@ dispersion image, whose figure is redrawn with them. Whichever picker made it (a
 an automatic one), a curve replaces the window's curve of the same mode and keeps the others;
 every curve of the image's wave and velocity type.
 
-The picked curves along a run's line: each mode's pseudo-section (PseudoSections, one of the
-line's products: products.py), made of the curves its windows hold now, and its figures, saved at the
-run's root.
+The picked curves along a run's profile: each mode's pseudo-section (PseudoSections, one of the
+profile's products: products.py), made of the curves its windows hold now, and its figures, saved at
+the run's root.
 """
 
 from collections.abc import Collection, Sequence
@@ -21,15 +21,15 @@ from sigpipe.algorithms.dispersion.resolution import (
 )
 from sigpipe.algorithms.dispersion.sections import pseudo_section
 from sigpipe.algorithms.measures.curve import measure_curve
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     WINDOW_FILE,
-    LineProduct,
+    ProfileProduct,
     Stage,
     product_inputs,
     window_folders,
     xmid_of,
 )
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RunManifest
 from sigpipe.figures.dispersion import (
     plot_dispersion_image,
     plot_pseudo_section,
@@ -120,7 +120,7 @@ def save_curve_report(
 def near_field(folder: Path) -> float | None:
     """How far window folder `folder`'s nearest shot is from its receivers (nearest_offset_m),
     what its curve's longest wavelengths are read against; None without its window's file, or
-    on a passive line (as its run's record says), whose records hold no shot."""
+    on a passive profile (as its run's record says), whose records hold no shot."""
     window = folder / WINDOW_FILE
     if not window.exists():
         return None
@@ -150,8 +150,8 @@ def remove_pick(folder: Path, image: DispersionImage, mode: int) -> tuple[Disper
     return left
 
 
-class PseudoSections(LineProduct):
-    """Each mode's picked curves along the line (pseudo_section, over every window), under its
+class PseudoSections(ProfileProduct):
+    """Each mode's picked curves along the profile (pseudo_section, over every window), under its
     name (mode_name), all of one wave: the modes picked in two windows or more."""
 
     FILE: ClassVar[str] = "DispersionPicking_PseudoSections_0000.hdf5"
@@ -163,7 +163,7 @@ class PseudoSections(LineProduct):
     @field_validator("sections")
     @classmethod
     def _of_one_wave(cls, sections: dict[str, PseudoSection]) -> dict[str, PseudoSection]:
-        under_mode_names("A line's pseudo-sections", sections)
+        under_mode_names("A profile's pseudo-sections", sections)
         return sections
 
 

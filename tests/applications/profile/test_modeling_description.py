@@ -1,5 +1,5 @@
-"""A line's description (applications.line.modeling): its sections, the checks that refuse what
-makes no line, and reading it from YAML, its errors explained."""
+"""A profile's description (applications.profile.modeling): its sections, the checks that refuse
+what makes no profile, and reading it from YAML, its errors explained."""
 
 import math
 from pathlib import Path
@@ -8,17 +8,17 @@ from typing import Any
 import numpy as np
 import pytest
 import yaml
-from described_lines import BASE, FAULT, changed, pulse_rows
+from described_profiles import BASE, FAULT, changed, pulse_rows
 from layered_grounds import layered
 from pydantic import ValidationError
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
-from sigpipe.applications.line.modeling import (
+from sigpipe.applications.profile.modeling import (
     ChangingGround,
     ColumnGround,
-    LineDescription,
-    LineNoise,
+    ProfileDescription,
+    ProfileNoise,
     Receivers,
     Recording,
     Shots,
@@ -56,22 +56,22 @@ GRID = BASE.replace(ground=GridFile(path=Path("grid.hdf5")))  # hashable, which 
 
 
 def written(tmp_path: Path, values: dict[str, Any]) -> Path:
-    """`values` written as a line description: BASE's, with `values` over its sections."""
+    """`values` written as a profile description: BASE's, with `values` over its sections."""
     base = yaml.safe_load(BASE.model_dump_json())
-    path = tmp_path / "line.yaml"
+    path = tmp_path / "profile.yaml"
     path.write_text(yaml.safe_dump(base | values), encoding="utf-8")
     return path
 
 
 def test_every_section_is_required_but_the_noise_and_the_seed() -> None:
-    sections = {name: getattr(BASE, name) for name in LineDescription.model_fields}
+    sections = {name: getattr(BASE, name) for name in ProfileDescription.model_fields}
     for name in sections.keys() - {"noise", "seed"}:
         left = {key: value for key, value in sections.items() if key != name}
         with pytest.raises(ValidationError, match=name):
-            LineDescription(**left)
+            ProfileDescription(**left)
     left = {key: value for key, value in sections.items() if key not in ("noise", "seed")}
-    quiet = LineDescription(**left)
-    assert quiet.noise == LineNoise() and not quiet.noise.clean and quiet.seed == 0
+    quiet = ProfileDescription(**left)
+    assert quiet.noise == ProfileNoise() and not quiet.noise.clean and quiet.seed == 0
 
 
 def test_a_description_reads_from_yaml_with_its_defaults(tmp_path: Path) -> None:
@@ -94,9 +94,9 @@ def test_a_description_reads_from_yaml_with_its_defaults(tmp_path: Path) -> None
     assert description.noise.bad_traces == (("dead", 3),)
     assert (description.noise.min_frequency_hz, description.noise.max_frequency_hz) == (5.0, 40.0)
     assert description.noise.snr_db == 15.0 and description.noise.burst_count == 0
-    # Without a signal-to-noise ratio a line has no white noise.
+    # Without a signal-to-noise ratio a profile has no white noise.
     assert read_description(written(tmp_path, {"noise": {"burst_count": 2}})).noise.snr_db is None
-    assert LineNoise().snr_db is None
+    assert ProfileNoise().snr_db is None
 
 
 def test_an_unknown_key_is_refused_and_explained(tmp_path: Path) -> None:
@@ -122,7 +122,7 @@ def test_an_old_noise_key_is_refused_by_name(tmp_path: Path) -> None:
     assert "min_frequency_hz, max_frequency_hz" in said
 
 
-def test_a_value_that_makes_no_line_is_explained_where_it_is(tmp_path: Path) -> None:
+def test_a_value_that_makes_no_profile_is_explained_where_it_is(tmp_path: Path) -> None:
     path = written(tmp_path, {"ground": {"kind": "rock"}, "seed": -1})
 
     with pytest.raises(ValueError) as refused:
@@ -134,7 +134,7 @@ def test_a_value_that_makes_no_line_is_explained_where_it_is(tmp_path: Path) -> 
 
 
 def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "line.yaml"
+    path = tmp_path / "profile.yaml"
     path.write_text("ground: [unclosed", encoding="utf-8")
     with pytest.raises(ValueError, match="YAML"):
         read_description(path)
@@ -303,14 +303,14 @@ def test_a_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
         pytest.param(
             {"quality_factor": None, "specfem2d__bulk_quality_factor": 50.0},
             "takes no bulk_quality_factor",
-            id="a bulk Q on an elastic line",
+            id="a bulk Q on an elastic profile",
         ),
         pytest.param({"quality_factor": 0.0}, "quality_factor", id="no quality factor"),
         pytest.param({"quality_factor": -30.0}, "quality_factor", id="a negative quality factor"),
         pytest.param({"quality_factor": math.nan}, "quality_factor", id="a NaN quality factor"),
     ],
 )
-def test_a_description_refuses_what_makes_no_line(changes: dict[str, Any], said: str) -> None:
+def test_a_description_refuses_what_makes_no_profile(changes: dict[str, Any], said: str) -> None:
     with pytest.raises(ValidationError, match=said):
         changed(BASE, **changes)
 
@@ -331,8 +331,8 @@ def test_placed_receivers_read_back_as_written(tmp_path: Path) -> None:
     description = GRID.replace(
         ground=GridFile(path=tmp_path / "grid.hdf5"), receivers=Receivers(positions_m=PLACED)
     )
-    save_yaml(description, tmp_path / "line.yaml")
-    assert read_description(tmp_path / "line.yaml") == description
+    save_yaml(description, tmp_path / "profile.yaml")
+    assert read_description(tmp_path / "profile.yaml") == description
 
 
 @pytest.mark.parametrize(
@@ -366,11 +366,11 @@ def test_receivers_and_shots_stand_at_their_depths(tmp_path: Path) -> None:
     assert receiver_depths_m(buried.receivers) == depths_m
     assert shot_depths_m(buried) == (1.0, 0.0)
     assert receiver_depths_m(BASE.receivers) == (0.0,) * 12 and shot_depths_m(BASE) == (0.0, 0.0)
-    save_yaml(buried, tmp_path / "line.yaml")
-    written_yaml = yaml.safe_load((tmp_path / "line.yaml").read_text())
+    save_yaml(buried, tmp_path / "profile.yaml")
+    written_yaml = yaml.safe_load((tmp_path / "profile.yaml").read_text())
     assert written_yaml["shots"]["depths_m"] == [1.0, 0.0]
     assert written_yaml["receivers"]["depths_m"][:3] == [0.0, 0.5, 1.0]
-    assert read_description(tmp_path / "line.yaml") == buried
+    assert read_description(tmp_path / "profile.yaml") == buried
 
 
 @pytest.mark.parametrize(
@@ -402,8 +402,8 @@ def test_depths_refuse_what_places_no_receiver_or_shot(changes: dict[str, Any], 
         changed(BASE, **changes)
 
 
-def test_a_line_waits_for_its_receivers_and_shots() -> None:
-    # A new line has neither; what it lacks first is said, the receivers before a shot.
+def test_a_profile_waits_for_its_receivers_and_shots() -> None:
+    # A new profile has neither; what it lacks first is said, the receivers before a shot.
     bare = changed(BASE, receivers=None, shots=Shots(positions_m=()))
     assert unplaced(bare) == "Place the receivers first"
     assert receiver_positions_m(None) == () and shot_count(bare) == 0
@@ -416,11 +416,11 @@ def test_a_line_waits_for_its_receivers_and_shots() -> None:
 def test_shots_by_hand_may_be_none(tmp_path: Path) -> None:
     none = changed(BASE, shots=Shots(positions_m=()))
     assert shot_positions_m(none) == () and shot_count(none) == 0
-    save_yaml(none, tmp_path / "line.yaml")
-    assert read_description(tmp_path / "line.yaml") == none
+    save_yaml(none, tmp_path / "profile.yaml")
+    assert read_description(tmp_path / "profile.yaml") == none
 
 
-def test_end_shots_stand_next_to_the_line() -> None:
+def test_end_shots_stand_next_to_the_profile() -> None:
     # BASE's 12 receivers 1 m apart, shots between them: the end shots half a spacing out.
     near = changed(BASE, shots=Shots(between=True, end_spacing_count=1))
     assert shot_positions_m(near) == (-0.5, 11.5)
@@ -504,7 +504,7 @@ def test_a_drawing_is_read_beside_the_description_and_painted(tmp_path: Path) ->
         read_description(written(tmp_path, {"ground": {"kind": "drawing"}}))
 
 
-def test_a_ground_that_changes_along_the_line_is_a_ground_of_its_own() -> None:
+def test_a_ground_that_changes_along_the_profile_is_a_ground_of_its_own() -> None:
     assert FAULT.kind == "changing" and isinstance(FAULT, ChangingGround)
     assert described_ground(BASE.replace(ground=FAULT)) == FAULT.ground
 
@@ -602,9 +602,12 @@ def test_a_source_names_its_wavelet() -> None:
         ShotSource.model_validate({})
 
 
-def test_the_quality_factor_is_the_lines_not_the_sources_nor_the_settings(tmp_path: Path) -> None:
+def test_the_quality_factor_is_the_profiles_not_the_sources_nor_the_settings(
+    tmp_path: Path,
+) -> None:
     # The ground's, in every layer (a medium's property): its own key at the top of the
-    # description, null for an elastic line. The source's and the settings' older keys are refused.
+    # description, null for an elastic profile. The source's and the settings' older keys are
+    # refused.
     source = yaml.safe_load(BASE.source.model_dump_json()) | {"quality_factor": 30.0}
     with pytest.raises(ValueError, match=r"source\.quality_factor: unknown parameter"):
         read_description(written(tmp_path, {"source": source}))
@@ -613,7 +616,7 @@ def test_the_quality_factor_is_the_lines_not_the_sources_nor_the_settings(tmp_pa
         read_description(written(tmp_path, {"specfem2d": specfem2d}))
     left_out = yaml.safe_load(BASE.model_dump_json())
     del left_out["quality_factor"]
-    path = tmp_path / "line.yaml"
+    path = tmp_path / "profile.yaml"
     path.write_text(yaml.safe_dump(left_out), encoding="utf-8")
     with pytest.raises(ValueError, match=r"- quality_factor: required"):  # null says elastic
         read_description(path)
@@ -720,10 +723,11 @@ def test_a_column_ground_names_its_layers_in_full(tmp_path: Path) -> None:
         read_description(written(tmp_path, {"ground": layers}))
 
 
-def test_a_line_description_has_no_mode_no_field_no_generator_and_no_drawn_ground(
+def test_a_profile_description_has_no_mode_no_field_no_generator_and_no_drawn_ground(
     tmp_path: Path,
 ) -> None:
-    # A synthetic line is an active line made by SPECFEM2D: what made the others is gone.
+    # A synthetic profile is an active profile modeled by SPECFEM2D: what modeled the others is
+    # gone.
     for key in ("mode", "field", "generator"):
         with pytest.raises(ValueError, match=f"{key}: unknown parameter"):
             read_description(written(tmp_path, {key: "active"}))
@@ -731,7 +735,7 @@ def test_a_line_description_has_no_mode_no_field_no_generator_and_no_drawn_groun
         read_description(written(tmp_path, {"noise": {"traffic_strength": 1.0}}))
     with pytest.raises(ValueError, match=r"ground\.kind"):
         read_description(written(tmp_path, {"ground": {"kind": "drawn", "family": "steps"}}))
-    assert set(LineDescription.model_fields) == {
+    assert set(ProfileDescription.model_fields) == {
         "ground",
         "quality_factor",
         "receivers",
@@ -742,7 +746,7 @@ def test_a_line_description_has_no_mode_no_field_no_generator_and_no_drawn_groun
         "specfem2d",
         "seed",
     }
-    assert {"traffic_strength", "min_trigger_error"} & set(LineNoise.model_fields) == set()
+    assert {"traffic_strength", "min_trigger_error"} & set(ProfileNoise.model_fields) == set()
     assert (
         BASE.record
         == Recording(duration_s=0.5, sampling_frequency_hz=500.0, quantity="displacement")
@@ -773,7 +777,7 @@ def _profile(
     )
 
 
-def test_a_line_placed_as_an_active_profile_takes_its_receivers_shots_and_record() -> None:
+def test_a_description_placed_as_an_active_profile_takes_its_receivers_shots_and_record() -> None:
     # Two hits at 13 m (the second a hair off): one shot; the longest record's length.
     profile = _profile(ProfileKind.ACTIVE, (13.0, -2.0, 13.0 + 1e-9), (1.0, 1.5, 1.0))
     placed = placed_as(BASE, profile)
@@ -803,7 +807,7 @@ def test_receivers_at_one_place_are_one_receiver() -> None:
     assert placed.receivers.positions_m == pytest.approx((0.0, 1.0, 2.0), abs=POSITION_MARGIN_M)
 
 
-def test_a_line_placed_as_a_passive_profile_takes_its_receivers_alone() -> None:
+def test_a_description_placed_as_a_passive_profile_takes_its_receivers_alone() -> None:
     placed = placed_as(BASE, _profile(ProfileKind.PASSIVE, (None, None), (1_800.0, 1_800.0)))
     assert placed.receivers is not None
     assert placed.receivers.positions_m == (0.0, 1.0, 2.0)

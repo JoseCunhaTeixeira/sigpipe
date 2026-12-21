@@ -70,7 +70,7 @@ def background_cells(
 
 
 def owners(drawing: Drawing, positions_m: np.ndarray, depths_m: np.ndarray) -> np.ndarray:
-    """What holds each point at `positions_m` (m along the line) and `depths_m` (m down; the two
+    """What holds each point at `positions_m` (m along the profile) and `depths_m` (m down; the two
     broadcast together), in the model's frame (the module says how): the shape's index, else the
     number of shapes plus the layer's, else the background's (columns.BACKGROUND)."""
     x_m, z_m = np.broadcast_arrays(np.asarray(positions_m, float), np.asarray(depths_m, float))

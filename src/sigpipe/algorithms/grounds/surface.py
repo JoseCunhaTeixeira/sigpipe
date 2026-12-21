@@ -1,4 +1,4 @@
-"""A ground's surface: the place at a depth below it at a position along the line
+"""A ground's surface: the place at a depth below it at a position along the profile
 (coordinate_at_depth), and how deep a place lies below it (depth_below_surface)."""
 
 from sigpipe.objects.coordinate import Coordinate
@@ -10,7 +10,7 @@ _DEPTH_DECIMAL_COUNT = 9
 
 
 def coordinate_at_depth(ground: Ground, position_m: float, depth_m: float) -> Coordinate:
-    """The place `depth_m` (m) below `ground`'s surface at `position_m` (m along the line); 0:
+    """The place `depth_m` (m) below `ground`'s surface at `position_m` (m along the profile); 0:
     on it."""
     return Coordinate(x_m=position_m, y_m=0.0, z_m=ground.column(position_m).position.z_m - depth_m)
 

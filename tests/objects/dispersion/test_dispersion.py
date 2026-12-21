@@ -4,7 +4,7 @@ velocities of one mode (a number, named with its wave: rayleigh_0) of one wave a
 phase or group velocities as it says, their spread when known, under its acquisition; a window's
 curves, a mode each, of one wave and one velocity type (DispersionCurves), saved as their JSON; a
 mode's energy integrals at its frequencies (EnergyIntegrals), which give its group velocities; a
-mode's curves along a line (DispersionSection)."""
+mode's curves along a profile (DispersionSection)."""
 
 from pathlib import Path
 

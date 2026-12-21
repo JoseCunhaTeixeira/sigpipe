@@ -1,4 +1,4 @@
-"""The seismic inversion of a window, then of a line.
+"""The seismic inversion of a window, then of a profile.
 
 A window's: sigpipe's MCMC on the window's picked curves, its result beside them (RESULT_FILE), its
 report (save_model_report: the measures of sigpipe.algorithms.measures.model of its result against
@@ -7,24 +7,24 @@ each made from the result, and its figures (draw_figures), from the three. In on
 (invert_window), or in two around its chains, for a caller that runs them itself (window_parts,
 then finish_window).
 
-A line's: every window's chains share the workers, each on whichever is free, the costliest first
+A profile's: every window's chains share the workers, each on whichever is free, the costliest first
 (scheduling.py), then the window's files and report in a worker too, into a staging folder whose
 files replace the window's only once they are all written, and only while its curves are those it
-inverted (check_curves); a window that fails kept to itself (the line's products: products.py).
-A window inverted anew is back in the line's section (no longer left out: SECTION_LEFT_OUT_FILE).
+inverted (check_curves); a window that fails kept to itself (the profile's products: products.py).
+A window inverted anew is back in the profile's section (no longer left out: SECTION_LEFT_OUT_FILE).
 Stoppable: see stopping.py.
 
-The line's velocity section and pseudo-section comparison, from its windows' inversions: its
+The profile's velocity section and pseudo-section comparison, from its windows' inversions: its
 views and files. Each inverted window folder holds its inversion's result, its five models
 (MODEL_NAMES) and the curves each predicts among them; the default view is the median of the
 ensemble (DEFAULT_MODEL). Builders take a run folder and the inversions of window folders of it
-(inverted_windows: by unit, named xmid_<x>), each read once. What the line shows of them, the
-run's products (sigpipe.applications.line.products): its section (InversionSection) and its picked curves
-against those modeled (InversionComparisons), both made without the windows the run's
+(inverted_windows: by unit, named xmid_<x>), each read once. What the profile shows of them, the
+run's products (sigpipe.applications.profile.products): its section (InversionSection) and its
+picked curves against those modeled (InversionComparisons), both made without the windows the run's
 SECTION_LEFT_OUT_FILE names (save_section_left_out), each figure drawn from them; the grids' math is
-sigpipe.algorithms.grounds.sections's. The line's inversions at a glance (save_line_summary): per window
-along the line, how deep its data inform it, how well its median of the ensemble fits the picks,
-whether its chains agree and how many layers its layered median has.
+sigpipe.algorithms.grounds.sections's. The profile's inversions at a glance (save_profile_summary):
+per window along the profile, how deep its data inform it, how well its median of the ensemble fits
+the picks, whether its chains agree and how many layers its layered median has.
 """
 
 import logging
@@ -48,7 +48,7 @@ from sigpipe.algorithms.dispersion.resolution import (
 )
 from sigpipe.algorithms.dispersion.sections import grids_of
 from sigpipe.algorithms.grounds.sections.smoothing import smoothed_name
-from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, line_section
+from sigpipe.algorithms.grounds.sections.velocity import DEFAULT_MODEL, profile_section
 from sigpipe.algorithms.inversion.dispersion.seismic.chains import inversion_chains, marginals
 from sigpipe.algorithms.inversion.dispersion.seismic.mcmc import (
     InversionParts,
@@ -66,9 +66,9 @@ from sigpipe.algorithms.measures.model import (
     model_depth,
     watched_series,
 )
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     STAGE_FILES,
-    LineProduct,
+    ProfileProduct,
     Stage,
     load_image,
     product_inputs,
@@ -76,19 +76,19 @@ from sigpipe.applications.line.folder import (
     window_folders,
     xmid_of,
 )
-from sigpipe.applications.line.manifest import InversionOutcome, window_length
-from sigpipe.applications.line.picking import load_curves, load_mode_0, not_picked
+from sigpipe.applications.profile.manifest import InversionOutcome, window_length
+from sigpipe.applications.profile.picking import load_curves, load_mode_0, not_picked
 from sigpipe.figures.dispersion import (
     plot_comparison_grids,
     plot_comparison_grids_by_wavelength,
     plot_dispersion_image,
 )
-from sigpipe.figures.grounds import plot_line_section
+from sigpipe.figures.grounds import plot_profile_section
 from sigpipe.figures.inversion import (
     plot_chains,
     plot_inversion_window,
-    plot_line_summary,
     plot_posterior_marginals,
+    plot_profile_summary,
     series_label,
 )
 from sigpipe.figures.style import save_figure
@@ -100,7 +100,7 @@ from sigpipe.objects.dispersion.dispersion import (
     under_mode_names,
 )
 from sigpipe.objects.dispersion.sections import ComparisonGrids, DispersionSection
-from sigpipe.objects.grounds.sections import LineSection
+from sigpipe.objects.grounds.sections import ProfileSection
 from sigpipe.objects.inversion.chains import Chains
 from sigpipe.objects.inversion.inversion import (
     AnyPrior,
@@ -127,12 +127,12 @@ MARGINALS_FIGURE = "SeismicInversion_Marginals_0000.png"
 CHAINS_FIGURE = "SeismicInversion_Chains_0000.png"
 # Its chains, saved beside it for whoever shows them (save_chains).
 CHAINS_FILE = "SeismicInversion_Chains_0000.json"
-# A line's sections as its products save them, its figures' and its viewers': about
-# SECTION_ELEVATION_COUNT elevations (the inversion's 1 cm gives a modest line some 4,000, for no
-# visible difference) and, smoothed along the line, SECTION_POSITION_COUNT columns at most.
+# A profile's sections as its products save them, its figures' and its viewers': about
+# SECTION_ELEVATION_COUNT elevations (the inversion's 1 cm gives a modest profile some 4,000, for no
+# visible difference) and, smoothed along the profile, SECTION_POSITION_COUNT columns at most.
 SECTION_ELEVATION_COUNT = 200
 SECTION_POSITION_COUNT = 600
-# The windows a line's section and comparisons leave out, at the run's root
+# The windows a profile's section and comparisons leave out, at the run's root
 # (save_section_left_out); who left them out, and why, is the caller's to keep.
 SECTION_LEFT_OUT_FILE = "SeismicInversion_LeftOut_0000.json"
 
@@ -195,7 +195,7 @@ def window_parts(
     seed: int | None = None,
 ) -> WindowParts:
     """invert_window's inversion before its chains run, for a caller that runs its parts where
-    it chooses, then hands their outputs to finish_window (a line's windows' parts on whichever
+    it chooses, then hands their outputs to finish_window (a profile's windows' parts on whichever
     workers are free: see sigpipe.running.scheduling): the curves of `modes` saved in window
     folder `folder`, with `prior` and `sampling`, seeded with `seed` (None: unseeded)."""
     curves = _curves(folder, modes)
@@ -356,8 +356,8 @@ class CurvesChanged(Exception):
 
 def check_curves(folder: Path, modes: Collection[int], inverted: Sequence[DispersionCurve]) -> None:
     """CurvesChanged unless the curves of `modes` picked in window folder `folder` are `inverted`,
-    those its inversion read: checked right before a line's window is committed, as a page may
-    let a pick in while the line is inverted."""
+    those its inversion read: checked right before a profile's window is committed, as a page may
+    let a pick in while the profile is inverted."""
     if _picked(folder, modes) != tuple(inverted):
         raise CurvesChanged("The window's curves changed during its inversion. Invert it again.")
 
@@ -366,7 +366,7 @@ def check_curves(folder: Path, modes: Collection[int], inverted: Sequence[Disper
 type OnWindow = Callable[[int, int, InversionOutcome], None]
 
 
-def invert_line(
+def invert_profile(
     run_folder: Path,
     units: Sequence[str],
     prior: AnyPrior,
@@ -386,7 +386,7 @@ def invert_line(
     (invert_window). A window refused before its chains run (no curve of `modes`) fails alone, at
     once; a window's files are replaced only once its inversion succeeded, of the curves it holds
     then (check_curves: one whose curves changed fails, CurvesChanged), those it replaces set
-    aside: one that fails keeps those it had. A window inverted is back in the line's section,
+    aside: one that fails keeps those it had. A window inverted is back in the profile's section,
     its new model in (no longer left out: load_section_left_out).
 
     `stop`, once set, stops them at once: the windows not finished keep what they had, and
@@ -419,7 +419,7 @@ def invert_line(
         except Exception as error:
             ended(_failed(unit, error))
     part_count = sum(len(window.inversion.parts) for window in windows.values())
-    one_thread_each()  # the workers are the cores the line takes
+    one_thread_each()  # the workers are the cores the profile takes
     with Scheduler(
         max(1, min(workers, part_count)), initializer=start_worker, initargs=(run_folder,)
     ) as scheduler:
@@ -499,7 +499,7 @@ class SectionLeftOut(Model):
 
 def save_section_left_out(run_folder: Path, units: Collection[str]) -> None:
     """The windows of `units` left out of run `run_folder`'s section and comparisons, in place of
-    those before, whole or not at all: both made again at the line's next save."""
+    those before, whole or not at all: both made again at the profile's next save."""
     SectionLeftOut(units=tuple(sorted(set(units)))).save(run_folder / SECTION_LEFT_OUT_FILE)
 
 
@@ -516,24 +516,24 @@ def in_section(run_folder: Path) -> list[str]:
     return [unit for unit in window_folders(run_folder) if unit not in left_out]
 
 
-class InversionSection(LineProduct):
-    """The line's section of the default model (`line_section` of
+class InversionSection(ProfileProduct):
+    """The profile's section of the default model (`profile_section` of
     sigpipe.algorithms.grounds.sections.velocity) as the windows' columns (`plain`) and smoothed along the
-    line over a fraction of a window's length (`smoothed`), the windows left out aside (in_section);
-    None with fewer than two windows inverted."""
+    profile over a fraction of a window's length (`smoothed`), the windows left out aside
+    (in_section); None with fewer than two windows inverted."""
 
     FILE: ClassVar[str] = "SeismicInversion_Section_0000.hdf5"
     STAGE: ClassVar[Stage] = "inversion"
     INPUTS: ClassVar[tuple[Stage, ...]] = ("inversion",)
     RUN_INPUTS: ClassVar[tuple[str, ...]] = (SECTION_LEFT_OUT_FILE,)
 
-    plain: LineSection | None = None
-    smoothed: LineSection | None = None
+    plain: ProfileSection | None = None
+    smoothed: ProfileSection | None = None
 
 
-class InversionComparisons(LineProduct):
+class InversionComparisons(ProfileProduct):
     """Each mode's picked curves against those the default model gives back (`comparison_grids`
-    of sigpipe.applications.line.inversion), under its name (mode_name), all of one wave:
+    of sigpipe.applications.profile.inversion), under its name (mode_name), all of one wave:
     the modes picked and modeled in two windows or more, the windows left out aside (in_section)."""
 
     FILE: ClassVar[str] = "SeismicInversion_Comparisons_0000.hdf5"
@@ -546,17 +546,17 @@ class InversionComparisons(LineProduct):
     @field_validator("comparisons")
     @classmethod
     def _of_one_wave(cls, comparisons: dict[str, ComparisonGrids]) -> dict[str, ComparisonGrids]:
-        under_mode_names("A line's comparisons", comparisons)
+        under_mode_names("A profile's comparisons", comparisons)
         return comparisons
 
 
-# The figures of the line a run saves: the views not smoothed laterally and by frequency;
+# The figures of the profile a run saves: the views not smoothed laterally and by frequency;
 # smoothed, "_lateralsmooth" before ".png" (smoothed_name), by wavelength "_wavelength"; a mode's
 # comparison <stem>_<label>.png.
 SECTION_FIGURE = "SeismicInversion_VelocitySection_0000.png"
 COMPARISON_STEM = "SeismicInversion_PseudoSectionComparison_0000"
 WAVELENGTH_SUFFIX = "_wavelength"
-LINE_SUMMARY_FIGURE = "SeismicInversion_LineSummary_0000.png"  # the line at a glance
+PROFILE_SUMMARY_FIGURE = "SeismicInversion_ProfileSummary_0000.png"  # the profile at a glance
 
 
 def is_inverted(folder: Path) -> bool:
@@ -573,7 +573,7 @@ def inverted_windows(run_folder: Path, units: Sequence[str]) -> dict[str, Invers
 def inversion_section(run_folder: Path, compressional_velocities: bool = False) -> InversionSection:
     """Run `run_folder`'s section, of the inversions its windows in the section hold now
     (in_section), smoothed over its window length; its grids with the models' compressional
-    velocities where asked (`compressional_velocities`: a modeling over it needs them; the line's
+    velocities where asked (`compressional_velocities`: a modeling over it needs them; the profile's
     saved section holds none)."""
     made_of = product_inputs(run_folder, InversionSection)
     results = inverted_windows(run_folder, in_section(run_folder))
@@ -581,7 +581,7 @@ def inversion_section(run_folder: Path, compressional_velocities: bool = False) 
     measures = [load_inversion_measures(run_folder / unit) for unit in results]
     length_m = window_length(run_folder)
     return InversionSection(
-        plain=line_section(
+        plain=profile_section(
             inverted,
             measures,
             DEFAULT_MODEL,
@@ -591,7 +591,7 @@ def inversion_section(run_folder: Path, compressional_velocities: bool = False) 
             SECTION_POSITION_COUNT,
             compressional_velocities=compressional_velocities,
         ),
-        smoothed=line_section(
+        smoothed=profile_section(
             inverted,
             measures,
             DEFAULT_MODEL,
@@ -606,18 +606,18 @@ def inversion_section(run_folder: Path, compressional_velocities: bool = False) 
 
 
 def save_section(run_folder: Path, product: InversionSection) -> None:
-    """The figures of `product` (plot_line_section), at run folder `run_folder`'s root: as the
-    windows' columns (SECTION_FIGURE) and smoothed along the line (smoothed_name); with them, the
-    line at a glance at sigpipe's limits (save_line_summary). Those from before removed."""
+    """The figures of `product` (plot_profile_section), at run folder `run_folder`'s root: as the
+    windows' columns (SECTION_FIGURE) and smoothed along the profile (smoothed_name); with them, the
+    profile at a glance at sigpipe's limits (save_profile_summary). Those from before removed."""
     figures = {SECTION_FIGURE: product.plain, smoothed_name(SECTION_FIGURE): product.smoothed}
-    for name in (*figures, LINE_SUMMARY_FIGURE):
+    for name in (*figures, PROFILE_SUMMARY_FIGURE):
         (run_folder / name).unlink(missing_ok=True)
     for name, section in figures.items():
         if section is not None:
-            figure = plot_line_section(section)
+            figure = plot_profile_section(section)
             save_figure(figure, run_folder / name)
             plt.close(figure)
-    save_line_summary(run_folder, window_folders(run_folder))
+    save_profile_summary(run_folder, window_folders(run_folder))
 
 
 def picked_curve(folder: Path, mode: int) -> DispersionCurve | None:
@@ -631,7 +631,7 @@ def comparison_sections(
     mode: int,
     model: ModelName = DEFAULT_MODEL,
 ) -> tuple[DispersionSection, DispersionSection] | None:
-    """The picked curves of mode `mode` along the line, and the curves `model` predicts for them,
+    """The picked curves of mode `mode` along the profile, and the curves `model` predicts for them,
     over the window folders of `run_folder` `results` invert (by unit) holding both; None with
     fewer than two."""
     observed: list[DispersionCurve] = []
@@ -703,10 +703,10 @@ def save_comparisons(run_folder: Path, product: InversionComparisons) -> None:
         save_comparison_figures(grids, run_folder / f"{COMPARISON_STEM}_{label}")
 
 
-def save_line_summary(
+def save_profile_summary(
     run_folder: Path, units: Sequence[str], limits: ModelLimits = ModelLimits()
 ) -> Path | None:
-    """The figure of the line's inversions at a glance (LINE_SUMMARY_FIGURE, at run folder
+    """The figure of the profile's inversions at a glance (PROFILE_SUMMARY_FIGURE, at run folder
     `run_folder`'s root), from the reports saved with the windows of `units`: per window, the
     depth the data inform (its models' bottom beside it), the normalized RMS of the median of the
     ensemble, its worst split R-hat (each with its limit in `limits` dashed), and the layered
@@ -732,7 +732,7 @@ def save_line_summary(
     if len(rows) < 2:
         return None
     rows.sort()
-    figure = plot_line_summary(
+    figure = plot_profile_summary(
         positions_m=np.array([row[0] for row in rows]),
         informed_depths_m=np.array([np.nan if row[1] is None else row[1] for row in rows]),
         bottom_depths_m=np.array([row[2] for row in rows]),
@@ -742,7 +742,7 @@ def save_line_summary(
         max_normalized_rms=limits.max_normalized_rms,
         max_rhat=limits.max_rhat,
     )
-    path = run_folder / LINE_SUMMARY_FIGURE
+    path = run_folder / PROFILE_SUMMARY_FIGURE
     save_figure(figure, path)
     plt.close(figure)
     return path

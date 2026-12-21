@@ -1,10 +1,10 @@
-"""A section drawn by hand along a line (Drawing): its interfaces, the layers between them and the
-shapes over them, each layer and shape of one material (elastic: its shear and compressional
+"""A section drawn by hand along a profile (Drawing): its interfaces, the layers between them and
+the shapes over them, each layer and shape of one material (elastic: its shear and compressional
 velocities and density; or a soil, of a type or of its own properties), or its shapes over a
 background ground; under its surface and its water table. How it is read (each column exact, a
 picture of cells, the pieces one sees, a mesh's regions): sigpipe.algorithms.grounds.drawing.
 
-- x is along the line and depth down from the model's top (m), level. The model is the frame
+- x is along the profile and depth down from the model's top (m), level. The model is the frame
   `span_m` across and `depth_m` deep.
 - An interface across the section (between two layers, the surface, the water table) is the line
   through its points in order of x, straight or smooth (the monotone cubic through them, PCHIP,
@@ -37,7 +37,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from pydantic import Field, model_validator
 
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
-from sigpipe.objects.grounds.ground import GridFile, LineGround, SectionFile
+from sigpipe.objects.grounds.ground import GridFile, ProfileGround, SectionFile
 from sigpipe.objects.grounds.petro_model import Soil
 from sigpipe.objects.grounds.velocity_model import (
     Elastic,
@@ -47,7 +47,7 @@ from sigpipe.objects.grounds.velocity_model import (
 )
 from sigpipe.objects.model import Finite, Model, NonNegative, Positive
 
-# A point of a region: x along the line and depth (m).
+# A point of a region: x along the profile and depth (m).
 type Point = tuple[float, float]
 # An interface's or an outline's points, as drawn: (x, depth) each, in m.
 type Points = tuple[tuple[Finite, NonNegative], ...]
@@ -84,7 +84,7 @@ class Interface(Model):
 
     @model_validator(mode="after")
     def _an_interface(self) -> Self:
-        _along_the_line(self.points_m, "An interface")
+        _along_the_profile(self.points_m, "An interface")
         return self
 
 
@@ -146,7 +146,7 @@ type AnyShape = Annotated[Outline | Circle | Ellipse | Rectangle, Field(discrimi
 
 
 class Drawing(Model):
-    """A drawn section: the model over `span_m` (m along the line, its start and end) and
+    """A drawn section: the model over `span_m` (m along the profile, its start and end) and
     `depth_m` deep, its picture on cells of `cell_m` (m across and down; DRAWING_CELL_M unless
     told); its `surface` (None: the model's top), a cell above its bottom at least; its
     `interfaces`, top first, each in the model (over its span, a cell above its bottom at least),
@@ -230,7 +230,7 @@ class Drawing(Model):
 
 class DrawingFile(Model):
     """A ground drawn by hand, its file (Drawing, saved as its JSON): `path`, relative to whatever
-    names the file (a line's description) or absolute."""
+    names the file (a profile's description) or absolute."""
 
     kind: Literal["drawing"] = "drawing"
     path: Path
@@ -255,7 +255,7 @@ class DrawnGround(Model):
     columns: VelocitySection
 
     def column(self, position_m: float) -> VelocityModel:
-        """As a ground: the column nearest `position_m` (m along the line), the end's past the
+        """As a ground: the column nearest `position_m` (m along the profile), the end's past the
         model's span."""
         return self.columns.column(position_m)
 
@@ -268,12 +268,12 @@ class DrawnGround(Model):
 # Any ground a forward model takes: a ground of one of AnyGround's kinds, or a drawing, read back
 # as its kind.
 type ModeledGround = Annotated[
-    VelocityModel | VelocitySection | VelocityGrid | LineGround | DrawnGround,
+    VelocityModel | VelocitySection | VelocityGrid | ProfileGround | DrawnGround,
     Field(discriminator="kind"),
 ]
 
 
-def _along_the_line(points_m: Points, what: str) -> None:
+def _along_the_profile(points_m: Points, what: str) -> None:
     """ValueError unless `points_m` (of `what`) are one at least, x increasing: each more than
     POSITION_MARGIN_M after the one before."""
     if not points_m:

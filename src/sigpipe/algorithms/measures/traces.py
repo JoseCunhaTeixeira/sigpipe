@@ -43,7 +43,7 @@ def signal_windows(
     `min_velocity_m_per_s` (m/s) widened by `padding_s` seconds on both sides, and a noise window:
     before the trigger when the record has samples there, else after the slowest arrival of every
     trace when the record is long enough, else after the slowest arrival of the traces `within` the
-    reach (beyond it no trace carries the wave, and none is measured: a long line's record is
+    reach (beyond it no trace carries the wave, and none is measured: a long profile's record is
     long enough for its reach); None when it is not."""
     starts_s = offsets_m / max_velocity_m_per_s - padding_s
     stops_s = offsets_m / min_velocity_m_per_s + padding_s

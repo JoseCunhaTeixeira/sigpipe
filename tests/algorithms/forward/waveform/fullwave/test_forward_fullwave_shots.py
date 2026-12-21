@@ -1,5 +1,5 @@
 """The full-wave shots (shots): a shot's section, run whole (plane strain), or its ground spun
-round it (axisymmetric, a ground the same all along only); the runs a line's shots share, the
+round it (axisymmetric, a ground the same all along only); the runs a profile's shots share, the
 record SPECFEM2D's own, delayed by its time; each run's waves with its mesh, and one shot's run
 alone with its waves; a stub standing for SPECFEM2D's seismograms and dumps."""
 
@@ -32,7 +32,7 @@ from sigpipe.objects.grounds.drawing import (
     Layer,
     Rectangle,
 )
-from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
+from sigpipe.objects.grounds.ground import AnyGround, LateralChange, ProfileGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import MotionQuantity
 from sigpipe.running.tasks import Stopped
@@ -71,22 +71,22 @@ def _materials(run: runs.Run) -> set[tuple[float, ...]]:
     return set(zip(*(values.tolist() for values in properties), strict=True))
 
 
-def _flat() -> LineGround:
+def _flat() -> ProfileGround:
     column = LAYER.column(0.0)
-    return LineGround(
+    return ProfileGround(
         change=LateralChange.NONE, left=column, right=column, change_start_m=0.0, change_end_m=0.0
     )
 
 
-def _fault() -> LineGround:
-    return LineGround(change=LateralChange.FAULT, left=LAYER.column(0.0),
+def _fault() -> ProfileGround:
+    return ProfileGround(change=LateralChange.FAULT, left=LAYER.column(0.0),
                       right=THICKER.column(0.0), change_start_m=8.0, change_end_m=8.0)  # fmt: skip
 
 
 def _shot(
     ground: AnyGround, x: float, shot_time_s: float, settings: Specfem2D = AXISYMMETRIC
 ) -> np.ndarray:
-    (made,), _ = shots.synthesize_shots(
+    (modeled,), _ = shots.synthesize_shots(
         ground,
         [x],
         [0.0],
@@ -100,7 +100,7 @@ def _shot(
         settings,
         quantity="displacement",
     )
-    return made
+    return modeled
 
 
 def test_a_full_wave_record_is_the_runs_own_delayed_by_its_shot_time(
@@ -181,8 +181,8 @@ def test_a_receiver_straight_above_a_buried_shot_is_meshed_and_recorded(
 
 
 def test_a_receiver_at_the_sources_point_is_left_out_and_its_station_refused() -> None:
-    # The source 2 m down at 5 m along the line, a receiver at its point up to rounding (its place
-    # summed from spacings): left out of the shot's record, and its station refused by the
+    # The source 2 m down at 5 m along the profile, a receiver at its point up to rounding (its
+    # place summed from spacings): left out of the shot's record, and its station refused by the
     # section's mesh, which names the rule both follow.
     at_source_m = 0.1 + 0.2 + 4.7
     assert not shots.recorded(5.0, 2.0, np.array([at_source_m]), np.array([2.0])).any()
@@ -200,12 +200,12 @@ def _grid() -> VelocityGrid:
 @pytest.mark.parametrize(
     "settings", [AXISYMMETRIC, PLANE_STRAIN], ids=["axisymmetric", "plane_strain"]
 )
-@pytest.mark.parametrize("ground", [_flat, lambda: LAYER, _grid], ids=["line", "column", "grid"])
+@pytest.mark.parametrize("ground", [_flat, lambda: LAYER, _grid], ids=["profile", "column", "grid"])
 def test_an_unchanged_ground_is_run_once_for_all_its_shots(
     specfem_runs: list[runs.Run], ground: Callable[[], AnyGround], settings: Specfem2D
 ) -> None:
     source_positions_m = [-2.0, 4.0, 13.0]
-    made, _ = shots.synthesize_shots(
+    modeled, _ = shots.synthesize_shots(
         ground(),
         source_positions_m,
         [0.0] * len(source_positions_m),
@@ -219,7 +219,7 @@ def test_an_unchanged_ground_is_run_once_for_all_its_shots(
         settings,
         quantity="displacement",
     )
-    assert len(made) == 3 and len(specfem_runs) == 1
+    assert len(modeled) == 3 and len(specfem_runs) == 1
     needed_distances_m = np.abs(
         RECEIVER_POSITIONS_M[None, :] - np.array(source_positions_m)[:, None]
     ).ravel()
@@ -227,7 +227,7 @@ def test_an_unchanged_ground_is_run_once_for_all_its_shots(
     np.testing.assert_allclose(
         _station_positions(specfem_runs[0]), np.unique(needed_distances_m[needed_distances_m > 0])
     )
-    assert [one.shape[0] for one in made] == [12, 11, 12]
+    assert [one.shape[0] for one in modeled] == [12, 11, 12]
 
 
 @pytest.mark.parametrize(
@@ -264,7 +264,7 @@ def test_a_ground_whose_surface_moves_runs_shot_by_shot(specfem_runs: list[runs.
         densities_kg_per_m3=by_depth(1_800.0, 2_000.0),
         ground_elevations_m=surface_elevations_m,
     )
-    made, _ = shots.synthesize_shots(
+    modeled, _ = shots.synthesize_shots(
         moving,
         [3.0, 8.0],
         [0.0, 0.0],
@@ -278,14 +278,14 @@ def test_a_ground_whose_surface_moves_runs_shot_by_shot(specfem_runs: list[runs.
         PLANE_STRAIN,
         quantity="displacement",
     )
-    assert len(made) == 2 and len(specfem_runs) == 2  # the section of each shot
+    assert len(modeled) == 2 and len(specfem_runs) == 2  # the section of each shot
 
 
 def test_a_plane_strain_shot_is_one_run_over_the_section(
     specfem_runs: list[runs.Run],
 ) -> None:
     source_positions_m = [-2.0, 4.0, 13.0]
-    made, _ = shots.synthesize_shots(
+    modeled, _ = shots.synthesize_shots(
         _fault(),
         source_positions_m,
         [0.0] * len(source_positions_m),
@@ -299,7 +299,7 @@ def test_a_plane_strain_shot_is_one_run_over_the_section(
         PLANE_STRAIN,
         quantity="displacement",
     )
-    assert len(made) == 3 and len(specfem_runs) == 3  # one run a shot
+    assert len(modeled) == 3 and len(specfem_runs) == 3  # one run a shot
     for run, x_m in zip(specfem_runs, source_positions_m, strict=True):
         offsets_m = RECEIVER_POSITIONS_M - x_m
         station_positions_m = offsets_m[offsets_m != 0]  # the receiver at the shot left out
@@ -427,7 +427,7 @@ def test_a_zero_phase_wavelet_s_run_starts_at_its_onset_and_its_record_at_its_ti
     ],
     ids=[
         "a column",
-        "a line that does not change",
+        "a profile that does not change",
         "a grid of equal columns",
         "a section of equal columns",
     ],
@@ -524,8 +524,8 @@ def test_a_drawing_that_changes_within_its_cells_is_not_unchanged(
     assert not shots.unchanged(ground)
 
 
-# A frame far wider than the line (-40 to 50 m) and deeper (60 m) than a wave at the band's lowest
-# frequency needs in its fast half-space (45 m): the model each of the drawing's runs covers.
+# A frame far wider than the profile (-40 to 50 m) and deeper (60 m) than a wave at the band's
+# lowest frequency needs in its fast half-space (45 m): the model each of the drawing's runs covers.
 WIDE = BLANK.replace(span_m=(-40.0, 50.0), depth_m=60.0, cell_m=(1.0, 1.0))
 
 
@@ -541,9 +541,9 @@ WIDE = BLANK.replace(span_m=(-40.0, 50.0), depth_m=60.0, cell_m=(1.0, 1.0))
 def test_a_drawings_runs_cover_its_frame_whole_their_pml_around_it(
     interface: Interface, settings: Specfem2D
 ) -> None:
-    # The line far inside the frame: each run's PML begins at the frame's sides and bottom, never
+    # The profile far inside the frame: each run's PML begins at the frame's sides and bottom, never
     # inside it. In plane strain each shot is a run over the frame, its PML at the frame's sides,
-    # the ground the same all along or not; a run spun about its shot (axisymmetric) makes every
+    # the ground the same all along or not; a run spun about its shot (axisymmetric) models every
     # shot, out to the frame's end farthest from any of them (11 m from its start: 51 m).
     layers = (Layer(name="top", material=SLOW), *BLANK.layers)
     ground = drawn_ground(WIDE.replace(interfaces=(interface,), layers=layers), Path())
@@ -617,7 +617,7 @@ def test_free_edges_spun_about_a_shot_stand_at_the_frames_end_farthest_from_it()
     # Free edges reflect where they stand: each shot spun about its axis is a disc out to the
     # frame's end farthest from it, a shot and its mirror across the frame's middle (5 m) sharing
     # theirs: 0 and 10 m (50 m), 6 m (46 m), 11 m (51 m). C-PML, which absorbs as the ground going
-    # on would, makes them all from one run, out to 51 m.
+    # on would, models them all from one run, out to 51 m.
     layers = (Layer(name="top", material=SLOW), *BLANK.layers)
     ground = drawn_ground(
         WIDE.replace(interfaces=(Interface(points_m=((-40.0, 2.0),)),), layers=layers), Path()
@@ -666,8 +666,8 @@ def test_a_ground_the_same_all_along_is_folded_only_where_c_pml_absorbs_at_its_s
         )
 
 
-def test_a_ground_along_the_whole_line_is_cut_an_element_past_the_stations() -> None:
-    # A fault (no frame: the ground goes on past the line): each shot's PML one element (the
+def test_a_ground_along_the_whole_profile_is_cut_an_element_past_the_stations() -> None:
+    # A fault (no frame: the ground goes on past the profile): each shot's PML one element (the
     # half-space's Vs, 450 m/s) past its farthest station on each side.
     plans, _ = shots.shot_runs(
         _fault(),
@@ -763,13 +763,13 @@ def test_waves_are_asked_by_their_frame_count_and_where_they_go_together(
 
 
 @pytest.mark.parametrize("ground", [_flat, _fault], ids=["same_all_along", "changing"])
-def test_a_shots_run_alone_is_its_making_with_its_waves(
+def test_a_shots_run_alone_is_its_modeling_with_its_waves(
     specfem_runs: list[runs.Run], ground: Callable[[], AnyGround]
 ) -> None:
-    # The run that makes the second shot, made alone: the run the shots' making makes with their
-    # waves, its mesh and its waves the same.
+    # The run that models the second shot, modeled alone: the run the shots' modeling runs with
+    # their waves, its mesh and its waves the same.
     meshed, handed = _two_shots(ground(), frame_count=5)
-    made = list(specfem_runs)
+    modeled = list(specfem_runs)
     specfem_runs.clear()
 
     alone = shots.shot_run_waves(
@@ -779,7 +779,7 @@ def test_a_shots_run_alone_is_its_making_with_its_waves(
     )  # fmt: skip
 
     index = next(index for index, run in enumerate(meshed) if 1 in run.shot_indices)
-    assert [run.key for run in specfem_runs] == [made[index].key]
+    assert [run.key for run in specfem_runs] == [modeled[index].key]
     assert alone == handed[index]
     with pytest.raises(ValueError, match="one of the 2 shots'"):
         shots.shot_run_waves(
@@ -868,16 +868,16 @@ def test_fewer_than_one_core_is_refused_before_any_meshing(
 
     monkeypatch.setattr(shots, "meshed_runs", meshed_runs)
     monkeypatch.setattr(checks, "meshed_runs", meshed_runs)
-    line = (
+    profile = (
         _flat(), [4.0], [0.0], RECEIVER_POSITIONS_M, np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
     )  # fmt: skip
     refused = re.escape("workers must be at least 1. Got 0.")
 
     with pytest.raises(ValueError, match=refused):
-        shots.synthesize_shots(*line, [0.0], PLANE_STRAIN, quantity="displacement", workers=0)
+        shots.synthesize_shots(*profile, [0.0], PLANE_STRAIN, quantity="displacement", workers=0)
     with pytest.raises(ValueError, match=refused):
-        checks.check_shots(*line, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
+        checks.check_shots(*profile, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
     assert not meshings
 
 

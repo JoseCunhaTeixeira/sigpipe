@@ -1,9 +1,9 @@
-"""Lateral consistency along a line: each window's curve against its neighbours on either side,
+"""Lateral consistency along a profile: each window's curve against its neighbours on either side,
 an isolated outlier told from a change shared with one side, neighbours across a gap left out."""
 
 import numpy as np
 
-from sigpipe.algorithms.measures.line import (
+from sigpipe.algorithms.measures.profile import (
     Series,
     curve_series,
     fit_side,

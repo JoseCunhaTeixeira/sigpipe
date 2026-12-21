@@ -38,7 +38,7 @@ from sigpipe.objects.grounds.velocity_model import Elastic
 
 
 def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
-    """The boundaries of the drawn `ground` over `start_m` to `end_m` (m along the line), the
+    """The boundaries of the drawn `ground` over `start_m` to `end_m` (m along the profile), the
     module says which. Its deepest change: the lowest of its interfaces, the model's bottom under a
     soil half-space (its values change all the way down), the background's grid's lowest change."""
     drawing = ground.drawing
@@ -73,7 +73,7 @@ def boundaries(ground: DrawnGround, start_m: float, end_m: float) -> Boundaries:
 
 
 def region_indices(ground: DrawnGround, points_m: np.ndarray) -> np.ndarray:
-    """The region of the drawn `ground` each of `points_m` (n, 2: x along the line, elevation; m)
+    """The region of the drawn `ground` each of `points_m` (n, 2: x along the profile, elevation; m)
     lies in (the module says which)."""
     drawing = ground.drawing
     found = owners(drawing, points_m[:, 0], -points_m[:, 1])
@@ -87,7 +87,7 @@ def region_properties(
     ground: DrawnGround, region: int, points_m: np.ndarray, centers_m: np.ndarray
 ) -> np.ndarray:
     """The shear and compressional velocities (m/s) and the density (kg/m³) of `region` of the
-    drawn `ground` at `points_m` (n, 2: x along the line, elevation; m), each in the element
+    drawn `ground` at `points_m` (n, 2: x along the profile, elevation; m), each in the element
     whose center is `centers_m` (n, 2): (3, n), the module says how."""
     drawing = ground.drawing
     if drawing.background is not None and region == len(drawing.shapes):
@@ -110,13 +110,13 @@ def region_properties(
 
 
 def _flat(start_m: float, end_m: float, elevation_m: float) -> Boundary:
-    """The line at `elevation_m` (m) from `start_m` to `end_m` (m along the line, the one before
+    """The line at `elevation_m` (m) from `start_m` to `end_m` (m along the profile, the one before
     the other): past a side of the drawing."""
     return Boundary(points_m=np.array([[start_m, elevation_m], [end_m, elevation_m]]))
 
 
 def _carried(points_m: np.ndarray, start_m: float, end_m: float) -> np.ndarray:
-    """`points_m` (n, 2: x along the line, elevation; m, by x) from `start_m` to `end_m`: cut
+    """`points_m` (n, 2: x along the profile, elevation; m, by x) from `start_m` to `end_m`: cut
     there, flat past its ends."""
     x_m, elevations_m = points_m.T
     inside = (x_m > start_m) & (x_m < end_m)
@@ -130,7 +130,7 @@ def _carried(points_m: np.ndarray, start_m: float, end_m: float) -> np.ndarray:
 
 
 def _across(interface: Interface, ground: DrawnGround, start_m: float, end_m: float) -> Boundary:  # fmt: skip
-    """`interface` (the water table) as drawn from `start_m` to `end_m` (m along the line), flat
+    """`interface` (the water table) as drawn from `start_m` to `end_m` (m along the profile), flat
     past its points; a smooth one MAX_SPLINE_POINT_COUNT points at most (its ends among them)."""
     drawn_m = drawn_points_m(interface, ground.drawing)
     points_m = _carried(np.column_stack((drawn_m[:, 0], 0.0 - drawn_m[:, 1])), start_m, end_m)

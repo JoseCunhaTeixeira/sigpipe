@@ -1,1 +1,1 @@
-"""Grounds: elastic and soil columns, and grounds along a line."""
+"""Grounds: elastic and soil columns, and grounds along a profile."""

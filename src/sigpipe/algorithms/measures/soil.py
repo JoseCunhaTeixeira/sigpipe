@@ -12,7 +12,7 @@ from sigpipe.algorithms.measures.model import band_measures, fit_by_band
 from sigpipe.objects.coordinate import POSITION_MARGIN_M
 from sigpipe.objects.dispersion.dispersion import AXIS_MARGIN_IN_STEPS, DispersionCurve
 from sigpipe.objects.grounds.petro_model import PetroModel
-from sigpipe.objects.grounds.rock_physics import RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import RockPhysicsColumn
 from sigpipe.objects.inversion.silex import RANGE_MARGIN_FRACTION, SilexCard
 from sigpipe.objects.measures.limits import SoilLimits
 from sigpipe.objects.measures.report import Measure, PetroMeasures, SoilReport
@@ -22,7 +22,7 @@ def measure_petro(
     column: PetroModel,
     picked: DispersionCurve,
     modeled: DispersionCurve | None,
-    rock_physics: RockPhysicsProfile | None,
+    rock_physics: RockPhysicsColumn | None,
     card: SilexCard,
     limits: SoilLimits,
     depths_m: Sequence[float] = (),

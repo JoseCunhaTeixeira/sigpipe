@@ -96,7 +96,7 @@ class SignalLimits(Model):
     reach_snr_db: float = Field(
         default=2.0,
         description="dB: the traces' median SNR, by distance from the shot, under which they carry "
-        "no wave: the line's reach (line_reach), the traces a record's measures cover.",
+        "no wave: the profile's reach (profile_reach), the traces a record's measures cover.",
     )
     min_fk_kept_fraction: NonNegative = Field(
         default=0.01,
@@ -192,7 +192,7 @@ class PickLimits(Model):
     """Limits past which a measure of the pick on its image fails.
 
     Tuned on the demo windows only, so recalibrate them on a reference set of windows judged by
-    hand before trusting them; sharpness's was, by eye on 12 lines (8 synthetic, 4 field): at 0.8
+    hand before trusting them; sharpness's was, by eye on 12 profiles (8 synthetic, 4 field): at 0.8
     it flagged clear mode 0 curves, at 0.6 only poor ones. Sharpness and prominence are measured
     against a perfect plane wave for the same window, frequency and velocity: the demo's windows
     score 1.00 on both at every length from 5 to 24 receivers, where fixed limits would measure

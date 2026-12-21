@@ -1,4 +1,4 @@
-"""MASW windows built along a line: sliding sub-arrays of receivers, each with the records that
+"""MASW windows built along a profile: sliding sub-arrays of receivers, each with the records that
 illuminate it, and the records and traces a run leaves out (their objects:
 sigpipe.objects.acquisition.window)."""
 

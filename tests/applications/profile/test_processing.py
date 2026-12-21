@@ -1,4 +1,4 @@
-"""A synthetic line from its records to its velocity section: a line's processing checked
+"""A synthetic profile from its records to its velocity section: a profile's processing checked
 against its profile, runs in each mode, picks, and the inversion of two windows."""
 
 import hashlib
@@ -18,8 +18,8 @@ import pytest
 from pydantic import ValidationError
 from synthetic import (
     WINDOWING,
-    line_processing,
-    run_synthetic_line,
+    profile_processing,
+    run_synthetic_profile,
     with_records,
     with_step,
 )
@@ -27,7 +27,7 @@ from synthetic import (
 from sigpipe.algorithms.acquisition.windowing import build_windows
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.measures.model import measure_inversion, measure_model, model_depth
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     ERROR_LOG_FILE,
     IMAGE_FILE,
     RECORDS_FOLDER,
@@ -50,12 +50,12 @@ from sigpipe.applications.line.folder import (
     window_folder,
     window_stacks,
 )
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.inversion import (
     CHAINS_FIGURE,
     CHAINS_FILE,
     IMAGE_FIGURE,
-    LINE_SUMMARY_FIGURE,
     MARGINALS_FIGURE,
+    PROFILE_SUMMARY_FIGURE,
     RESULT_FILE,
     WINDOW_FIGURE,
     draw_figures,
@@ -63,24 +63,24 @@ from sigpipe.applications.line.inversion import (
     invert_window,
     load_chains,
     load_result,
-    save_line_summary,
+    save_profile_summary,
     window_parts,
 )
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RunManifest
-from sigpipe.applications.line.measuring import record_before_muting, save_before_muting
-from sigpipe.applications.line.picking import load_curves, save_pick
-from sigpipe.applications.line.processing import (
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RunManifest
+from sigpipe.applications.profile.measuring import record_before_muting, save_before_muting
+from sigpipe.applications.profile.picking import load_curves, save_pick
+from sigpipe.applications.profile.processing import (
     MODES,
-    LineProcessing,
     ProcessingMode,
-    check_line,
+    ProfileProcessing,
+    check_profile,
     muting_keeps_everything,
     read_record,
     shot_time,
     trigger_shift,
     window_records,
 )
-from sigpipe.applications.line.runner import preprocess_records, process_windows, run_line
+from sigpipe.applications.profile.runner import preprocess_records, process_windows, run_profile
 from sigpipe.io.profile_folder import read_profile, read_stream
 from sigpipe.objects.acquisition.acquisition import known_acquisition
 from sigpipe.objects.acquisition.profile import ProfileKind, Record
@@ -107,41 +107,44 @@ from sigpipe.running.locking import lock_file, unlock_file
 from sigpipe.running.tasks import Stopped
 
 
-def test_a_line_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
+def test_a_profile_processing_is_read_as_it_was_written(tmp_path: Path) -> None:
     processing = with_records(
-        line_processing("passive-active"), Shift(), Mute(max_velocity_m_per_s=1_500.0), FilterIIR()
+        profile_processing("passive-active"),
+        Shift(),
+        Mute(max_velocity_m_per_s=1_500.0),
+        FilterIIR(),
     )
-    own = with_records(line_processing("active"), Shift(trigger_time_s=0.01)).records
+    own = with_records(profile_processing("active"), Shift(trigger_time_s=0.01)).records
     own_window = with_step(processing, DispersionPhaseShift, max_frequency_hz=40.0).windows
     processing = processing.replace(
         record_steps={"2.mseed": own}, window_steps={window_folder(5.5): own_window}
     )
 
-    processing.save(tmp_path / "line.yaml")
+    processing.save(tmp_path / "profile.yaml")
 
-    assert LineProcessing.load(tmp_path / "line.yaml") == processing
+    assert ProfileProcessing.load(tmp_path / "profile.yaml") == processing
 
 
 def test_a_misspelled_step_or_setting_is_refused_by_its_name(tmp_path: Path) -> None:
-    path = tmp_path / "line.yaml"
-    line_processing("active").save(path)
+    path = tmp_path / "profile.yaml"
+    profile_processing("active").save(path)
     text = path.read_text(encoding="utf-8")
     misspelled = text.replace("DetrendLinear", "DetrendLiner").replace(
         "velocity_count", "velocity_counts"
     )
     path.write_text(misspelled, encoding="utf-8")
 
-    with pytest.raises(ValueError, match=r"Invalid line's processing") as refused:
-        LineProcessing.load(path)
+    with pytest.raises(ValueError, match=r"Invalid profile's processing") as refused:
+        ProfileProcessing.load(path)
 
     said = str(refused.value)
     assert "DetrendLiner" in said and "DetrendLinear" in said  # the step it likely means
     assert "velocity_counts" in said
 
 
-def _whitened(whitening: WhitenOnebitApodized) -> LineProcessing:
+def _whitened(whitening: WhitenOnebitApodized) -> ProfileProcessing:
     """The tests' passive processing whitened by `whitening` in place of WhitenOnebit."""
-    processing = line_processing("passive")
+    processing = profile_processing("passive")
     steps = tuple(
         whitening if isinstance(step, WhitenOnebit) else step for step in processing.windows.steps
     )
@@ -151,7 +154,7 @@ def _whitened(whitening: WhitenOnebitApodized) -> LineProcessing:
 # Processings that would stop a run midway, or leave a step nothing: refused before it starts,
 # each with what to change (the synthetic records: 12 receivers, 0.999 s of shots and 3.999 s of
 # noise at 1 kHz, no trigger in their files).
-ACTIVE = line_processing("active")
+ACTIVE = profile_processing("active")
 REFUSED = [
     pytest.param(
         "noise",
@@ -164,7 +167,7 @@ REFUSED = [
         ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13)),
         r"windowing\.receiver_count \(13 receivers\) must not exceed the 12 receivers of profile "
         r"'shots'",
-        id="a window longer than the line",
+        id="a window longer than the profile",
     ),
     pytest.param(
         "shots",
@@ -214,8 +217,8 @@ REFUSED = [
     pytest.param(
         "shots",
         ACTIVE.replace(window_steps={window_folder(4.0): ACTIVE.windows}),
-        r"window_steps names window xmid_4\.00, which the line's windowing does not make\.",
-        id="a window's own steps for a window the line does not make",
+        r"window_steps names window xmid_4\.00, which the profile's windowing does not make\.",
+        id="a window's own steps for a window the profile does not make",
     ),
     pytest.param(
         "shots",
@@ -232,13 +235,13 @@ REFUSED = [
     ),
     pytest.param(
         "noise",
-        with_records(line_processing("passive"), Mute(min_time_s=1.0)),
-        r"Shift and Mute count from a shot: a passive line has none\. Remove them\.",
-        id="a passive line muted",
+        with_records(profile_processing("passive"), Mute(min_time_s=1.0)),
+        r"Shift and Mute count from a shot: a passive profile has none\. Remove them\.",
+        id="a passive profile muted",
     ),
     pytest.param(
         "shots",
-        with_records(line_processing("passive-active"), Shift(), Mute()),
+        with_records(profile_processing("passive-active"), Shift(), Mute()),
         r"Shift and Mute keep everything: give Mute a time or a velocity, or remove them\.",
         id="a muting that keeps everything",
     ),
@@ -270,7 +273,7 @@ REFUSED = [
     pytest.param(
         "shots",
         with_records(
-            line_processing("passive-active"), Shift(trigger_time_s=0.2), Mute(min_time_s=0.9)
+            profile_processing("passive-active"), Shift(trigger_time_s=0.2), Mute(min_time_s=0.9)
         ),
         r"Mute\.min_time_s \(0\.9 s\) is past the end of record 1\.mseed's data once moved by its "
         r"trigger \(0\.80 s\)",
@@ -340,7 +343,7 @@ REFUSED = [
     ),
     pytest.param(
         "noise",
-        with_step(line_processing("passive"), SliceSegments, segment_step_s=2.0),
+        with_step(profile_processing("passive"), SliceSegments, segment_step_s=2.0),
         r"SliceSegments\.segment_step_s \(2 s\) must not exceed SliceSegments\.segment_duration_s "
         r"\(1 s\)",
         id="segments further apart than they last",
@@ -348,7 +351,7 @@ REFUSED = [
     pytest.param(
         "noise",
         with_step(
-            line_processing("passive"), SliceSegments, segment_duration_s=5.0, segment_step_s=5.0
+            profile_processing("passive"), SliceSegments, segment_duration_s=5.0, segment_step_s=5.0
         ),
         r"SliceSegments\.segment_duration_s \(5 s\) must not exceed the shortest record of profile "
         r"'noise' \(3\.999 s\)",
@@ -356,10 +359,10 @@ REFUSED = [
     ),
     pytest.param(
         "noise",
-        line_processing("passive").replace(
+        profile_processing("passive").replace(
             window_steps={
                 window_folder(2.5): with_step(
-                    line_processing("passive"),
+                    profile_processing("passive"),
                     SliceSegments,
                     segment_duration_s=5.0,
                     segment_step_s=5.0,
@@ -375,17 +378,17 @@ REFUSED = [
 
 @pytest.mark.parametrize(("profile", "processing", "said"), REFUSED)
 def test_a_processing_that_would_leave_nothing_is_refused(
-    records_folder: Path, profile: str, processing: LineProcessing, said: str
+    records_folder: Path, profile: str, processing: ProfileProcessing, said: str
 ) -> None:
     with pytest.raises(ValueError, match=said):
-        check_line(processing, read_profile(records_folder / profile))
+        check_profile(processing, read_profile(records_folder / profile))
 
 
 def test_every_problem_is_said_a_line_each(records_folder: Path) -> None:
     longer = ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13))
 
     with pytest.raises(ValueError) as refused:
-        check_line(
+        check_profile(
             with_records(longer, FilterIIR(max_frequency_hz=600.0)),
             read_profile(records_folder / "shots"),
         )
@@ -399,7 +402,7 @@ def test_every_problem_is_said_a_line_each(records_folder: Path) -> None:
 
 def test_a_processing_refused_writes_nothing(records_folder: Path, processing_folder: Path) -> None:
     with pytest.raises(ValueError):
-        run_synthetic_line(records_folder, processing_folder, "noise", ACTIVE)
+        run_synthetic_profile(records_folder, processing_folder, "noise", ACTIVE)
 
     assert not processing_folder.exists()
 
@@ -410,9 +413,9 @@ def test_a_processing_refused_writes_nothing(records_folder: Path, processing_fo
 def test_every_mode_runs_into_pacs_layout(
     records_folder: Path, processing_folder: Path, profile: str, mode: str
 ) -> None:
-    processing = line_processing(mode)
+    processing = profile_processing(mode)
 
-    manifest = run_synthetic_line(records_folder, processing_folder, profile, processing)
+    manifest = run_synthetic_profile(records_folder, processing_folder, profile, processing)
 
     assert manifest.processing == processing
     assert set(manifest.versions) == {"sigpipe"}
@@ -456,9 +459,9 @@ def test_every_mode_runs_into_pacs_layout(
 def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    selecting = with_step(line_processing("passive"), SelectionFK, threshold=0.0)
+    selecting = with_step(profile_processing("passive"), SelectionFK, threshold=0.0)
 
-    manifest = run_synthetic_line(records_folder, processing_folder, "noise", selecting)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "noise", selecting)
 
     folder = find_run(manifest.run_id, processing_folder)
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
@@ -478,9 +481,9 @@ def test_a_passive_run_with_the_fk_selection_draws_every_segments_score(
 def test_a_window_that_fails_says_why_and_the_run_goes_on(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    keeping_none = with_step(line_processing("passive"), SelectionFK, threshold=1.0)
+    keeping_none = with_step(profile_processing("passive"), SelectionFK, threshold=1.0)
 
-    manifest = run_synthetic_line(records_folder, processing_folder, "noise", keeping_none)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "noise", keeping_none)
 
     folder = find_run(manifest.run_id, processing_folder)
     assert [window.status for window in manifest.windows] == ["failed"] * 3
@@ -500,7 +503,7 @@ def test_a_record_that_fails_fails_its_windows_and_the_run_goes_on(
     profile = read_profile(tmp_path / "shots")
     (tmp_path / "shots" / "2.mseed").write_bytes(b"no longer a record")  # since it was read
 
-    manifest = run_line(
+    manifest = run_profile(
         ACTIVE, profile, tmp_path / "shots", tmp_path / "processing" / "shots", workers=2
     )
 
@@ -526,7 +529,7 @@ def test_a_record_runs_its_own_steps_and_is_measured_by_them(
     ).records
     processing = ACTIVE.replace(record_steps={"2.mseed": own})
 
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", processing)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", processing)
 
     assert manifest.processing == processing
     run_folder = find_run(manifest.run_id, processing_folder)
@@ -543,11 +546,11 @@ def test_a_record_runs_its_own_steps_and_is_measured_by_them(
 def test_a_window_runs_its_own_steps_and_is_measured_by_them(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    passive = line_processing("passive")
+    passive = profile_processing("passive")
     own = with_step(passive, DispersionPhaseShift, min_frequency_hz=5.0, max_frequency_hz=30.0)
     processing = passive.replace(window_steps={window_folder(5.5): own.windows})
 
-    manifest = run_synthetic_line(records_folder, processing_folder, "noise", processing)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "noise", processing)
 
     assert manifest.processing == processing
     assert [window.status for window in manifest.windows] == ["succeeded"] * 3
@@ -580,7 +583,7 @@ def test_a_shift_left_to_none_takes_each_records_own_trigger(records_folder: Pat
     record = profile.records[0].replace(trigger_time_s=0.02)  # as its file would say
     muting = with_records(ACTIVE, Shift(), Mute(max_velocity_m_per_s=1_500.0))
 
-    # Read as the line reads it: its trigger the profile's (its MiniSEED file says none).
+    # Read as the profile reads it: its trigger the profile's (its MiniSEED file says none).
     raw = read_record(folder, profile, record)
     assert raw.trigger_time_s == 0.02
     assert read_record(folder, profile, profile.records[0]).trigger_time_s is None
@@ -601,7 +604,7 @@ def test_a_muting_keeps_everything_with_no_bound_and_no_record_moved(records_fol
     def keeps(steps: tuple[Step, ...], of: tuple[Record, ...] = records) -> bool:
         return muting_keeps_everything(with_records(ACTIVE, *steps).records, of)
 
-    # As check_line refuses it: no time nor velocity to mute by, no record moved by its trigger.
+    # As check_profile refuses it: no time nor velocity to mute by, no record moved by its trigger.
     assert keeps((Shift(), Mute()))
     assert keeps((Mute(),)) and keeps((Shift(),))
     assert not keeps((Shift(), Mute(max_velocity_m_per_s=1_500.0)))
@@ -641,7 +644,7 @@ def test_a_muted_record_is_measured_as_it_was_before_its_muting(
     assert not (tmp_path / "not muted").exists()
 
 
-def test_a_record_is_read_as_the_line_reads_it(records_folder: Path) -> None:
+def test_a_record_is_read_as_the_profile_reads_it(records_folder: Path) -> None:
     shots = read_profile(records_folder / "shots")
     noise = read_profile(records_folder / "noise")
 
@@ -659,12 +662,12 @@ def test_a_record_is_read_as_the_line_reads_it(records_folder: Path) -> None:
     assert shot.model_dump_json() == expected.model_dump_json()
 
 
-def test_a_run_from_before_its_line_processing_is_refused_by_its_preset(
+def test_a_run_from_before_its_profile_processing_is_refused_by_its_preset(
     records_folder: Path, processing_folder: Path
 ) -> None:
     # Such a run is converted by the script for people (upgrade-runs): sigpipe reads no older
     # form of a run.
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     path = find_run(manifest.run_id, processing_folder) / MANIFEST_FILE
     older = json.loads(path.read_text(encoding="utf-8"))
     windowing = older.pop("processing")["windowing"]
@@ -680,8 +683,8 @@ def test_a_run_from_before_its_line_processing_is_refused_by_its_preset(
 def test_a_windows_steps_in_memory_make_the_image_the_run_saved(
     records_folder: Path, processing_folder: Path
 ) -> None:
-    processing = line_processing("passive-active")
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", processing)
+    processing = profile_processing("passive-active")
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", processing)
     run = find_run(manifest.run_id, processing_folder)
     folder = run / manifest.windows[0].folder
     window = Window.load(folder / WINDOW_FILE)
@@ -706,7 +709,7 @@ def test_a_stopped_run_keeps_the_windows_that_finished_and_nothing_half_written(
 
     # Stopped as the first window finishes: with one worker, the next is killed or never starts.
     with pytest.raises(Stopped) as stopped:
-        run_synthetic_line(
+        run_synthetic_profile(
             records_folder,
             processing_folder,
             "shots",
@@ -745,7 +748,7 @@ def test_a_run_is_being_computed_while_its_runner_holds_its_lock(
             lock.seek(0)
             seen.append((being_computed(run_folder), lock.read()))
 
-    manifest = run_synthetic_line(
+    manifest = run_synthetic_profile(
         records_folder, processing_folder, "shots", ACTIVE, on_progress=on_progress
     )
 
@@ -791,7 +794,7 @@ def test_a_runs_manifest_grows_as_its_windows_finish_ended_none_until_it_ends(
         read.append((RunManifest.load(run_folder / MANIFEST_FILE), being_computed(run_folder)))
 
     # One worker: read as its windows start, then as each finishes, the next one running.
-    manifest = run_synthetic_line(
+    manifest = run_synthetic_profile(
         records_folder, processing_folder, "shots", ACTIVE, workers=1, on_progress=on_progress
     )
 
@@ -803,15 +806,15 @@ def test_a_runs_manifest_grows_as_its_windows_finish_ended_none_until_it_ends(
     assert manifest.ended == "completed" and manifest.finished_at is not None
 
 
-# A line run in a process of its own, which says when its first window finished and waits there
+# A profile run in a process of its own, which says when its first window finished and waits there
 # to be killed: its records' folder, its processing's file and its runs' folder its arguments.
 KILLED_RUN = """
 import sys
 import time
 from pathlib import Path
 
-from sigpipe.applications.line.processing import LineProcessing
-from sigpipe.applications.line.runner import run_line
+from sigpipe.applications.profile.processing import ProfileProcessing
+from sigpipe.applications.profile.runner import run_profile
 from sigpipe.io.profile_folder import read_profile
 
 
@@ -822,8 +825,8 @@ def wait_to_be_killed(done: int, _total: int) -> None:
 
 
 records_folder, processing_file, runs_folder = (Path(one) for one in sys.argv[1:])
-run_line(
-    LineProcessing.load(processing_file),
+run_profile(
+    ProfileProcessing.load(processing_file),
     read_profile(records_folder),
     records_folder,
     runs_folder,
@@ -882,7 +885,7 @@ def test_a_failed_run_keeps_the_windows_that_finished_and_says_why(
 
     # Failed as the first window finishes: with one worker, the next is killed or never starts.
     with pytest.raises(OSError, match="No space left"):
-        run_synthetic_line(
+        run_synthetic_profile(
             records_folder,
             processing_folder,
             "shots",
@@ -910,11 +913,11 @@ def test_a_run_that_fails_before_any_window_finished_leaves_nothing(
 
     # In the records' stage, or as the windows' loop starts.
     if stage == "records":
-        monkeypatch.setattr("sigpipe.applications.line.runner.preprocess_records", failing)
+        monkeypatch.setattr("sigpipe.applications.profile.runner.preprocess_records", failing)
 
     # Its error raised, as a stopped run's nothing kept: no empty run to open.
     with pytest.raises(OSError, match="No space left"):
-        run_synthetic_line(
+        run_synthetic_profile(
             records_folder,
             processing_folder,
             "shots",
@@ -933,7 +936,7 @@ def test_a_run_stopped_before_any_window_leaves_nothing(
     stop.set()
 
     with pytest.raises(Stopped) as stopped:
-        run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE, stop=stop)
+        run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE, stop=stop)
 
     assert stopped.value.kept is None
     assert not list(processing_folder.glob("shots/*"))
@@ -946,7 +949,7 @@ def test_a_run_stopped_before_a_window_finished_leaves_nothing(
 
     # Stopped as its windows start: none finished, nothing to keep.
     with pytest.raises(Stopped) as stopped:
-        run_synthetic_line(
+        run_synthetic_profile(
             records_folder,
             processing_folder,
             "shots",
@@ -982,7 +985,7 @@ def test_unknown_runs_are_refused(processing_folder: Path) -> None:
 def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     records_folder: Path, processing_folder: Path, tmp_path: Path
 ) -> None:
-    manifest = run_synthetic_line(records_folder, processing_folder, "shots", ACTIVE)
+    manifest = run_synthetic_profile(records_folder, processing_folder, "shots", ACTIVE)
     folder = find_run(manifest.run_id, processing_folder)
     units = [window.folder for window in manifest.windows[:2]]
     for unit in units:
@@ -1093,7 +1096,7 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
         figure.unlink()
     draw_figures(folder / units[0], saved, None, None)
     assert [figure.exists() for figure in figures] == [True, False, True, False]
-    # In two steps around its chains, as a line's scheduler runs them: the window's parts pickled
+    # In two steps around its chains, as a profile's scheduler runs them: the window's parts pickled
     # to the workers, its chains run apart, in any order, then its files made of their outputs.
     # The inversion invert_window makes for the same seed, and the same files.
     one_call, two_steps = tmp_path / "one_call", tmp_path / "two_steps"
@@ -1115,8 +1118,8 @@ def test_the_shots_wave_is_picked_and_inverted_into_a_section(
     assert made is not None and run is not None
     assert made.model_dump_json() == run.model_dump_json()
 
-    # The line at a glance, from each window's measures (its products: test_line_products.py).
-    assert save_line_summary(folder, units) == folder / LINE_SUMMARY_FIGURE
+    # The profile at a glance, from each window's measures (its products: test_profile_products.py).
+    assert save_profile_summary(folder, units) == folder / PROFILE_SUMMARY_FIGURE
     # A folder never inverted holds no result.
     assert load_result(tmp_path) is None
 
@@ -1155,7 +1158,7 @@ def test_a_windows_folder_is_named_by_its_xmid() -> None:
     assert window_folder(-3.004) == "xmid_-3.00"
 
 
-def test_a_line_given_relative_folders_runs_as_given_absolute_ones(
+def test_a_profile_given_relative_folders_runs_as_given_absolute_ones(
     records_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Its workers start in the run's folder (start_worker): folders given relative to where the
@@ -1163,7 +1166,7 @@ def test_a_line_given_relative_folders_runs_as_given_absolute_ones(
     monkeypatch.chdir(tmp_path)
     profile_folder = Path(os.path.relpath(records_folder / "shots", tmp_path))
 
-    manifest = run_line(
+    manifest = run_profile(
         ACTIVE, read_profile(records_folder / "shots"), profile_folder, Path("runs"), workers=2
     )
 

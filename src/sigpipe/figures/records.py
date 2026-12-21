@@ -182,8 +182,8 @@ def plot_stream(stream: Stream, normalize: bool = True) -> Figure:
 
 def draw_stream(axes: Axes, stream: Stream, normalize: bool = True) -> None:
     """`stream`'s traces on `axes` as a gather: wiggles at their receivers'
-    positions along the line (their offsets when the line runs along y; their numbers where the
-    receivers are not known), positive lobes filled,
+    positions along the profile (their offsets when the profile runs along y; their numbers where
+    the receivers are not known), positive lobes filled,
     each trace scaled to its own largest value (`normalize`; else the gather's), the whole of it,
     at most _DRAWN_SAMPLE_COUNT samples a trace; time down. A shot off the receivers is a star above
     its position (a virtual source or a passive record's stand-in, on a receiver, none)."""

@@ -82,7 +82,7 @@ class DirectWave(Model):
 class SignalReport(Report):
     """A signal's measures, and what its checks act on: where its noise was measured, its
     usable band, its first breaks' fit; a record's, each trace's SNR by its distance from the
-    shot and the line's reach it was measured within."""
+    shot and the profile's reach it was measured within."""
 
     noise_window: str | None = None  # where the noise was measured, "…, before the muting" too
     median_snr_db: float | None = None
@@ -95,10 +95,10 @@ class SignalReport(Report):
     first_break_scatter_s: float | None = None  # s, of every break about a line through them all
     pulse_duration_s: float | None = None  # s
     # Each trace's distance from the shot (m) and its SNR (dB), on the record before its muting:
-    # what the line's reach is found from (line_reach).
+    # what the profile's reach is found from (profile_reach).
     trace_distances_m: Array | None = None
     trace_snrs_db: Array | None = None
-    reach_m: float | None = None  # m, the line's reach the record was measured within
+    reach_m: float | None = None  # m, the profile's reach the record was measured within
     # A window's stack of correlations: its virtual source, the receiver they are taken on (a
     # window of two geometries holds a stack each, each from its own).
     virtual_source: Coordinate | None = None

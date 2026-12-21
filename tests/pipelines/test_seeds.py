@@ -1,6 +1,6 @@
-"""A line's random parts (algorithms.forward.waveform.seeds): each draws from a stream of its own, the stream of
-the line's seed keyed by the part (Draw) and its place, so that one part's options never move
-another's draws."""
+"""A profile's random parts (algorithms.forward.waveform.seeds): each draws from a stream of its
+own, the stream of the profile's seed keyed by the part (Draw) and its place, so that one part's
+options never move another's draws."""
 
 import numpy as np
 

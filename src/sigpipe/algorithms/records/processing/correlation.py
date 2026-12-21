@@ -1,5 +1,5 @@
 """Every trace cross-correlated with a virtual source's; call correlate_cross, or
-correlate_active_shot for a shot off the line's end, on the receiver nearest it."""
+correlate_active_shot for a shot off the profile's end, on the receiver nearest it."""
 
 from typing import Literal
 
@@ -61,9 +61,9 @@ def correlate_cross(
 def correlate_active_shot(stream: Stream) -> Stream | None:
     """`stream`, a shot's gather, cross-correlated on its receiver nearest the shot, its causal
     lags, on its true geometry: that receiver the source, its traces from it outwards, each on
-    its own receiver (a shot right of the line correlated on its last receiver, the gather then
+    its own receiver (a shot right of the profile correlated on its last receiver, the gather then
     flipped in space with its receivers), so each trace's offset is its distance from the virtual
-    source along the ground. A shot inside the line gives None."""
+    source along the ground. A shot inside the profile gives None."""
     acquisition = known_acquisition(stream.acquisition)
     source, receivers = acquisition.source, acquisition.receivers
     if source.x_m <= receivers[0].x_m:

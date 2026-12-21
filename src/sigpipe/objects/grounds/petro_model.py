@@ -1,7 +1,7 @@
 """The petrophysical ground: a soil's type and properties (SoilType, SoilProperties, SOILS), a soil
 of a type or of its own properties (AnySoil; its properties and its name, soil_properties and
 soil_name) and with its grains' contacts (Soil), a column of soil layers under a position over
-the elastic column under it (PetroModel), columns along a line (PetroSection) and a section on a
+the elastic column under it (PetroModel), columns along a profile (PetroSection) and a section on a
 grid (PetroGrid); in m. The rock physics
 by which a soil column gives its velocities and density (Solazzi et al., 2021):
 sigpipe.algorithms.grounds.rock_physics, its constants in
@@ -119,7 +119,7 @@ def soil_properties(soil: AnySoil) -> SoilProperties:
 
 
 def coordination_number_classes(coordination_numbers: np.ndarray) -> np.ndarray:
-    """Each coordination number's class, as a section smooths it along the line and a figure's
+    """Each coordination number's class, as a section smooths it along the profile and a figure's
     colour and legend take it: its nearest whole number, a half to the even one (numpy's
     rounding); NaN (an empty cell) kept."""
     return np.round(coordination_numbers)
@@ -274,7 +274,7 @@ class PetroGrid(Model):
 
 
 class PetroSection(Model):
-    """Soil columns along a line (PetroModel), one at least, sorted by their position's x, each
+    """Soil columns along a profile (PetroModel), one at least, sorted by their position's x, each
     x once."""
 
     models: tuple[PetroModel, ...]

@@ -169,7 +169,7 @@ SURVEYED_X_M = np.round(np.arange(12) * 1.2345, 3)  # 1.2345 m apart, given to t
     ],
     ids=["float noise", "surveyed to the mm", "on a slope, surveyed to the mm"],
 )
-def test_an_even_line_is_one_geometry_whatever_its_positions_precision(
+def test_an_even_profile_is_one_geometry_whatever_its_positions_precision(
     receivers_xz_m: np.ndarray,
 ) -> None:
     # Its near and far shots' traces up to 1e-16 m, 1.0 mm and 1.2 mm apart: one geometry.

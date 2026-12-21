@@ -25,12 +25,12 @@ from sigpipe.objects.records.stream import Stream
 from sigpipe.pipelines.pipeline import Pipeline
 from sigpipe.pipelines.steps.files import Plot, figure
 
-LINE = LinearAcquisition(
+PROFILE = LinearAcquisition(
     source=Coordinate(x_m=0.0, y_m=0.0, z_m=0.0),
     receivers=tuple(Coordinate(x_m=2.0 + k, y_m=0.0, z_m=0.0) for k in range(5)),
 )
 FREQUENCIES_HZ = np.geomspace(8.0, 50.0, 12)
-GROUND = ratio_column((3.0, 1_000.0), (200.0, 450.0), 1.77, position=LINE.mid_position_m)
+GROUND = ratio_column((3.0, 1_000.0), (200.0, 450.0), 1.77, position=PROFILE.mid_position_m)
 
 
 def _stream(sample_count: int = 200) -> Stream:
@@ -38,7 +38,7 @@ def _stream(sample_count: int = 200) -> Stream:
     times_s = np.arange(sample_count) / 500.0
     amplitudes = np.sin(2 * np.pi * 20.0 * times_s)[None, :] * np.arange(1.0, 6.0)[:, None]
     return Stream(
-        amplitudes=amplitudes, times_s=times_s, sampling_frequency_hz=500.0, acquisition=LINE
+        amplitudes=amplitudes, times_s=times_s, sampling_frequency_hz=500.0, acquisition=PROFILE
     )
 
 
@@ -52,8 +52,8 @@ def _curve() -> DispersionCurve:
         wave_type="rayleigh",
         velocity_type="phase",
         mode=0,
-        acquisition=LINE,
-        position=LINE.mid_position_m,
+        acquisition=PROFILE,
+        position=PROFILE.mid_position_m,
         velocity_stds_m_per_s=0.05 * velocities_m_per_s,
     )
 
@@ -67,8 +67,8 @@ def _image() -> DispersionImage:
         velocities_m_per_s=velocities_m_per_s,
         wave_type="rayleigh",
         velocity_type="phase",
-        acquisition=LINE,
-        position=LINE.mid_position_m,
+        acquisition=PROFILE,
+        position=PROFILE.mid_position_m,
     )
 
 
@@ -94,7 +94,7 @@ def _petro_model() -> PetroModel:
         coordination_numbers=np.array([9, 9]),
         non_slipping_fractions=np.array([0.3, 0.3]),
         water_table_depth_m=1.5,
-        position=LINE.mid_position_m,
+        position=PROFILE.mid_position_m,
     )
 
 
@@ -105,7 +105,7 @@ def _inversion():  # noqa: ANN202 - the result, sampled once for every test that
     )
     return inversion_mcmc(
         [_curve()],
-        LINE.mid_position_m,
+        PROFILE.mid_position_m,
         prior=two_layers,
         sampling=Sampling(iteration_count=1_000, chain_count=2),
         seed=1,

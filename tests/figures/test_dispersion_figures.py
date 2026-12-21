@@ -1,5 +1,5 @@
 """A dispersion image as PAC shows it: on a figure of its own, or on axes given, a panel of a
-larger figure; a line's curves as a pseudo-section."""
+larger figure; a profile's curves as a pseudo-section."""
 
 import inspect
 

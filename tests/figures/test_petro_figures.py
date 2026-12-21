@@ -1,6 +1,6 @@
 """The petrophysical figures name the soils they hold and no others, in their colors' order (the
 types', then those of their own properties): a window's columns (plot_petro_models) and its
-figure (plot_petro_window) and the line's section (plot_petro_grid); every two soils told apart
+figure (plot_petro_window) and the profile's section (plot_petro_grid); every two soils told apart
 by their colors, and the water table seen on each."""
 
 import itertools
@@ -158,7 +158,7 @@ def test_the_water_table_shows_on_the_darkest_soil() -> None:
 
 
 def test_n_is_coloured_by_its_nearest_whole_number_a_half_to_the_even_one() -> None:
-    # A section smoothed along the line holds N between whole numbers; an empty cell holds none.
+    # A section smoothed along the profile holds N between whole numbers; an empty cell holds none.
     colors = coordination_number_colors([8.5, 9.4, float("nan"), 3.0, 7.5])
     assert list(colors) == [3, 8, 9]
     assert colors == coordination_number_colors([3, 8, 9])
@@ -183,7 +183,7 @@ def test_a_windows_columns_draw_the_water_table_as_every_figure_does() -> None:
 
     assert len(tables) == 4  # one a column, two columns a model
     assert {to_hex(line.get_color()) for line in [*tables, handle]} == {to_hex(WATER_TABLE_COLOR)}
-    # On its halo, the line's section (its soils' panel and N's) and the window's figure as the
+    # On its halo, the profile's section (its soils' panel and N's) and the window's figure as the
     # columns.
     assert tables[0].get_path_effects() and len(others) == 3
     assert all(

@@ -1,5 +1,5 @@
 """The seismic ground: an elastic material, a column of elastic layers (its last the half-space,
-drawn to its thickness or not drawn), columns along a line and their grid; each saved as its file
+drawn to its thickness or not drawn), columns along a profile and their grid; each saved as its file
 and loaded as it was, its fields named in full."""
 
 import json

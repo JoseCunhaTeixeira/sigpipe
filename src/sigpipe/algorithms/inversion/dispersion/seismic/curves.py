@@ -8,7 +8,7 @@ Bayes, Bodin et al. 2012). An array's resolving power, which sets them, is the w
 image's peak, not the error of its maximum: taken as they are, they weigh the data well below
 what they tell. The factor's prior is uniform in its logarithm within NOISE_BOUNDS: the picks'
 own uncertainties at most, a third of them at least. Down to a hundredth, the factor goes to
-0.02-0.08 on a real line: the models' curves hug the picks, their 10th to 90th percentiles 3 % as
+0.02-0.08 on a real profile: the models' curves hug the picks, their 10th to 90th percentiles 3 % as
 wide as the uncertainties, and the chains crawl on so sharp a posterior. A third widens that band
 to about 13 % of the uncertainties, still inside them.
 """

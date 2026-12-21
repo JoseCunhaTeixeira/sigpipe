@@ -1,7 +1,8 @@
 """Lateral consistency: each window's curve, or its inverted model, compared with its neighbours
-along the line, on either side. A window fits a side when it lies within a misfit of the side's median; it is off a side
-only when that side is full, agrees with itself and the window lies beyond. An isolated outlier is
-off neighbours that agree and fits no side; a change shared with one side is geology."""
+along the profile, on either side. A window fits a side when it lies within a misfit of the side's
+median; it is off a side only when that side is full, agrees with itself and the window lies beyond.
+An isolated outlier is off neighbours that agree and fits no side; a change shared with one side is
+geology."""
 
 from collections.abc import Sequence
 from typing import Literal
@@ -45,8 +46,8 @@ def curve_series(unit: str, xmid_m: float, curve: DispersionCurve) -> Series:
 def model_series(
     unit: str, xmid_m: float, result: InversionResult, depths_m: Sequence[float]
 ) -> Series:
-    """A window's inverted model, as a line compares it: the Vs (m/s) of its monitored model
-    (MODELS' first, the kept models' median at each depth) at `depths_m` (m; a line's own, as
+    """A window's inverted model, as a profile compares it: the Vs (m/s) of its monitored model
+    (MODELS' first, the kept models' median at each depth) at `depths_m` (m; a profile's own, as
     report_depths finds them)."""
     monitored = result.models[MODELS[0]]
     return Series(
@@ -136,7 +137,7 @@ def fit_side(
 class Neighbourhood(Model):
     """A window against both its sides."""
 
-    sides: tuple[SideFit, ...]  # the sides it has: one at the line's ends
+    sides: tuple[SideFit, ...]  # the sides it has: one at the profile's ends
     standing: Standing
 
     @property
@@ -170,7 +171,7 @@ def neighbourhoods(
     max_distance_m: float | None = None,
 ) -> tuple[Neighbourhood, ...]:
     """Each of `ordered` (sorted by xmid) against `neighbour_count` / 2 windows on each side, those
-    within `max_distance_m` of it when given (a line with gaps: windows far away are not
+    within `max_distance_m` of it when given (a profile with gaps: windows far away are not
     neighbours)."""
     per_side = max(1, neighbour_count // 2)
     found: list[Neighbourhood] = []
@@ -201,7 +202,7 @@ def neighbourhoods(
 
 
 def spread(values: Sequence[float]) -> float:
-    """MAD over median: how much `values` vary along the line (0 for fewer than two)."""
+    """MAD over median: how much `values` vary along the profile (0 for fewer than two)."""
     array = np.asarray(values, dtype=float)
     if array.size < 2:
         return 0.0

@@ -1,4 +1,4 @@
-"""A line's seismic inversion: every window's chains sharing the workers, each window's files
+"""A profile's seismic inversion: every window's chains sharing the workers, each window's files
 replacing its older ones only once its inversion succeeded, of the curves it holds then."""
 
 import threading
@@ -7,18 +7,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sigpipe.applications.line.folder import REPLACED_FOLDER
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.folder import REPLACED_FOLDER
+from sigpipe.applications.profile.inversion import (
     RESULT_FILE,
-    invert_line,
+    invert_profile,
     invert_window,
     load_chains,
     load_result,
     load_section_left_out,
     save_section_left_out,
 )
-from sigpipe.applications.line.manifest import InversionOutcome
-from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_pick
+from sigpipe.applications.profile.manifest import InversionOutcome
+from sigpipe.applications.profile.picking import CURVES_FILE, load_curves, save_pick
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.dispersion.dispersion import (
@@ -86,7 +86,7 @@ def _as_it_was(folder: Path) -> bool:
     ).exists()
 
 
-def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
+def test_invert_profile_inverts_each_window_and_keeps_a_failing_one_to_itself(
     tmp_path: Path,
 ) -> None:
     # The second window holds no curve of mode 0, the mode inverted; the last cannot set aside
@@ -95,7 +95,7 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
     (tmp_path / units[3] / REPLACED_FOLDER).write_text("not a folder", encoding="utf-8")
     progress: list[tuple[int, int, InversionOutcome]] = []
 
-    outcomes = invert_line(
+    outcomes = invert_profile(
         tmp_path,
         units,
         PRIOR,
@@ -137,14 +137,14 @@ def test_invert_line_inverts_each_window_and_keeps_a_failing_one_to_itself(
 
 
 def test_a_window_given_its_own_settings_is_inverted_with_them(tmp_path: Path) -> None:
-    # The second window's Vs up to 600 m/s and its chains shorter; the first the line's.
+    # The second window's Vs up to 600 m/s and its chains shorter; the first the profile's.
     units = [_window(tmp_path, x) for x in (6.0, 8.0)]
     wider = FixedLayers(
         layers=tuple(layer.replace(max_shear_velocity_m_per_s=600.0) for layer in PRIOR.layers)
     )
     shorter = SAMPLING.replace(iteration_count=500)
 
-    invert_line(
+    invert_profile(
         tmp_path, units, PRIOR, SAMPLING, (0,), workers=2, own_settings={units[1]: (wider, shorter)}
     )
 
@@ -159,18 +159,18 @@ def test_a_window_inverted_again_is_back_in_the_section(tmp_path: Path) -> None:
     units = [_window(tmp_path, x, mode) for x, mode in ((6.0, 0), (8.0, 0), (10.0, 1))]
     save_section_left_out(tmp_path, units)
 
-    invert_line(tmp_path, [units[0], units[2]], PRIOR, SAMPLING, (0,), workers=2)
+    invert_profile(tmp_path, [units[0], units[2]], PRIOR, SAMPLING, (0,), workers=2)
 
     assert load_section_left_out(tmp_path) == {units[1], units[2]}
 
 
-def test_invert_line_stopped_keeps_the_windows_done(tmp_path: Path) -> None:
+def test_invert_profile_stopped_keeps_the_windows_done(tmp_path: Path) -> None:
     units = [_window(tmp_path, x) for x in (6.0, 8.0, 10.0)]
     stop = threading.Event()
 
     # Stopped as the first window ends: with one worker, the next is killed or never starts.
     with pytest.raises(Stopped) as stopped:
-        invert_line(
+        invert_profile(
             tmp_path,
             units,
             PRIOR,
@@ -207,13 +207,13 @@ def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
 
     def repick(_done: int, _total: int, outcome: InversionOutcome) -> None:
         # As the first window ends, the other's curve picked again (as a page that lets a pick
-        # in while the line is inverted).
+        # in while the profile is inverted).
         if not repicked:
             (other,) = set(units) - {outcome.unit}
             _faster(tmp_path / other)
             repicked.append(other)
 
-    outcomes = invert_line(tmp_path, units, PRIOR, SAMPLING, (0,), workers=1, on_window=repick)
+    outcomes = invert_profile(tmp_path, units, PRIOR, SAMPLING, (0,), workers=1, on_window=repick)
 
     (changed,) = repicked
     by_unit = {outcome.unit: outcome for outcome in outcomes}
@@ -227,16 +227,16 @@ def test_a_window_whose_curves_changed_while_it_was_inverted_keeps_what_it_had(
     assert done.error_type is None and load_result(tmp_path / unit) is not None
 
 
-def test_a_seeded_line_is_inverted_the_same_each_time_each_window_its_own_seed(
+def test_a_seeded_profile_is_inverted_the_same_each_time_each_window_its_own_seed(
     tmp_path: Path,
 ) -> None:
-    # Seeded, each window its child seed (SeedSequence(seed).spawn, in the windows' order): a line
-    # inverted twice keeps the same models, a window the models its own seed gives it alone.
+    # Seeded, each window its child seed (SeedSequence(seed).spawn, in the windows' order): a
+    # profile inverted twice keeps the same models, a window the models its own seed gives it alone.
     kept: list[list[np.ndarray]] = []
     for run in ("first", "second"):
         run_folder = tmp_path / run
         units = [_window(run_folder, x) for x in (6.0, 8.0)]
-        outcomes = invert_line(run_folder, units, PRIOR, SAMPLING, (0,), workers=2, seed=11)
+        outcomes = invert_profile(run_folder, units, PRIOR, SAMPLING, (0,), workers=2, seed=11)
         assert [outcome.error_type for outcome in outcomes] == [None, None]
         results = [load_result(run_folder / unit) for unit in units]
         kept.append([result.kept_models.shear_velocities_m_per_s for result in results if result])
@@ -253,7 +253,7 @@ def test_a_seeded_line_is_inverted_the_same_each_time_each_window_its_own_seed(
     np.testing.assert_array_equal(result.kept_models.shear_velocities_m_per_s, first[1])
 
 
-def test_a_line_given_a_relative_run_folder_is_inverted(
+def test_a_profile_given_a_relative_run_folder_is_inverted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Its workers start in the run's folder (start_worker): the run's folder given relative to
@@ -261,7 +261,7 @@ def test_a_line_given_a_relative_run_folder_is_inverted(
     units = [_window(tmp_path / "run", 6.0)]
     monkeypatch.chdir(tmp_path)
 
-    (outcome,) = invert_line(Path("run"), units, PRIOR, SAMPLING, (0,), workers=1)
+    (outcome,) = invert_profile(Path("run"), units, PRIOR, SAMPLING, (0,), workers=1)
 
     assert outcome.error_type is None, outcome.message
     assert load_chains(tmp_path / "run" / units[0]) is not None  # saved by its worker

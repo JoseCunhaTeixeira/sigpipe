@@ -1,4 +1,4 @@
-"""A line's windows: how they are built (`Windowing`: a length and a step in receivers, a shot
+"""A profile's windows: how they are built (`Windowing`: a length and a step in receivers, a shot
 range in m), a window (its receivers and the records it stacks, by name, with their
 acquisitions) and what a run leaves out (`Exclusions`)."""
 
@@ -11,7 +11,7 @@ from sigpipe.objects.model import Model, NonNegative, Positive
 
 
 class Windowing(Model):
-    """A line's windows; every field has a default, so a partial override keeps the others."""
+    """A profile's windows; every field has a default, so a partial override keeps the others."""
 
     # A window of `receiver_count` receivers, one starting every `receiver_step` receivers, stacks
     # the shots whose distance from its middle lies between `min_distance_m` and `max_distance_m`
@@ -56,12 +56,12 @@ class Exclusions(Model):
 
 
 class Window(Model):
-    """A window of a line: its middle `xmid_m` (m), its receivers (`receiver_indices`, the
-    line's), the records it stacks by their files' names (`records`), each with its acquisition,
+    """A window of a profile: its middle `xmid_m` (m), its receivers (`receiver_indices`, the
+    profile's), the records it stacks by their files' names (`records`), each with its acquisition,
     the receivers each record gives it where some of its traces are left out
     (`receiver_indices_by_record`, a tuple a record; None: each gives them all), and its own shot
     range, in m from its middle, where a run sets one window by window (`min_distance_m`,
-    `max_distance_m`; None: the line's bounds, or none)."""
+    `max_distance_m`; None: the profile's bounds, or none)."""
 
     xmid_m: float
     records: tuple[str, ...]
@@ -88,7 +88,7 @@ class Window(Model):
         return self
 
     def record_receiver_indices(self, index: int) -> tuple[int, ...]:
-        """The receivers record `index` gives the window (the line's indices), in its
+        """The receivers record `index` gives the window (the profile's indices), in its
         acquisition's order."""
         by_record = self.receiver_indices_by_record
         return by_record[index] if by_record is not None else self.receiver_indices

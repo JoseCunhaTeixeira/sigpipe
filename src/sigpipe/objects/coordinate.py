@@ -10,7 +10,7 @@ type TupleCoordinate = tuple[float, float, float]
 
 POSITION_MARGIN_M = 1e-6
 """How far apart two points or positions may be (m) and be one: a micrometre, far under the
-millimetre positions are surveyed to and far over float noise along a line (1e-12 m a
+millimetre positions are surveyed to and far over float noise along a profile (1e-12 m a
 kilometre), so that positions computed apart, or read back, are one."""
 
 
@@ -66,7 +66,7 @@ class Coordinate(Model):
 
 
 def position_order(positions_m: Sequence[float], what: str) -> list[int]:
-    """The order of `positions_m` (m along a line), increasing; ValueError where two are within
+    """The order of `positions_m` (m along a profile), increasing; ValueError where two are within
     POSITION_MARGIN_M of each other, `what` (a section's models, its curves) holding one a
     position."""
     order = sorted(range(len(positions_m)), key=lambda index: positions_m[index])

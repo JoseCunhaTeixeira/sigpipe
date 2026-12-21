@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sigpipe.objects.dispersion.sections import ComparisonGrids, PseudoSection
 from sigpipe.objects.forward.mesh import Mesh, MeshedRun
 from sigpipe.objects.grounds.drawing import DrawnGround
-from sigpipe.objects.grounds.sections import AlongLine, LineSection, RockPhysicsGrid
+from sigpipe.objects.grounds.sections import AlongProfile, ProfileSection, RockPhysicsGrid
 from sigpipe.objects.grounds.velocity_model import VelocityGrid
 from sigpipe.objects.model import Model
 
@@ -72,7 +72,7 @@ def _rock_physics(**changes: object) -> RockPhysicsGrid:
     return RockPhysicsGrid.model_validate(values | changes)
 
 
-def _section(**changes: object) -> LineSection:
+def _section(**changes: object) -> ProfileSection:
     values: dict[str, object] = {
         "grid": _grid(),
         "windows": (),
@@ -80,7 +80,7 @@ def _section(**changes: object) -> LineSection:
         "interface_fractions": np.zeros((3, 2)),
         "shear_velocity_uncertainties": np.zeros((3, 2)),
     }
-    return LineSection.model_validate(values | changes)
+    return ProfileSection.model_validate(values | changes)
 
 
 @pytest.mark.parametrize(
@@ -89,8 +89,8 @@ def _section(**changes: object) -> LineSection:
         PseudoSection,
         ComparisonGrids,
         RockPhysicsGrid,
-        LineSection,
-        AlongLine,
+        ProfileSection,
+        AlongProfile,
         Mesh,
         MeshedRun,
         DrawnGround,

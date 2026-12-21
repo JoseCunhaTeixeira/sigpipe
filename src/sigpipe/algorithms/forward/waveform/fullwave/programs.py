@@ -16,7 +16,7 @@ A folder's release, commit, CUDA and MPI are read from the install command's rec
 C-PML under attenuation (build.sh's), else from a source build's own files there
 (setup/version.fh, the Makefile); an image's from its labels. A build is named by its release
 and commit where both are known, else by its programs' checksum or its image's ID
-(Programs.build_name): the runs keep what a build makes under its name. A CUDA build runs only the
+(Programs.build_name): the runs keep what a build models under its name. A CUDA build runs only the
 plane-strain runs without C-PML (Stacey's boundaries, or free edges) on its GPU, the only runs
 SPECFEM2D runs there: the others, the default C-PML's too, run on the CPU (runs.py warns of
 them). A build with Open MPI (built so where its Fortran compiler is found and SPECFEM2D builds

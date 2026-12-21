@@ -1,11 +1,11 @@
-"""A line's units measured as they are made, each one's report beside it: its records as
+"""A profile's units measured as they are made, each one's report beside it: its records as
 preprocess_records ends (SignalReport: their measures, usable band, each trace's SNR before its
-muting, the line's reach; and their spectra), its windows as each is imaged (the image's
+muting, the profile's reach; and their spectra), its windows as each is imaged (the image's
 ImageReport; a passive or passive-active window's stacked correlations' SignalReport, and their
 spectra; how many stacks they make, a geometry each, when more than one). Their picks,
 inversions and soil columns are measured by their writers (save_curves, finish_window,
 invert_window_petro); a run from before its reports, all of them again (measure_run), what holds
-none said by unmeasured; and the line's products not saved, saved (products.py)."""
+none said by unmeasured; and the profile's products not saved, saved (products.py)."""
 
 import logging
 from collections.abc import Mapping, Sequence
@@ -17,14 +17,14 @@ import numpy as np
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import check_silex_model
 from sigpipe.algorithms.measures.image import measure_image
 from sigpipe.algorithms.measures.signal import (
-    line_reach,
     measure_signal,
+    profile_reach,
     selection_measures,
     stack_measures,
 )
 from sigpipe.algorithms.measures.traces import trace_snrs
 from sigpipe.algorithms.records.spectra import common_band, stream_spectra
-from sigpipe.applications.line.folder import (
+from sigpipe.applications.profile.folder import (
     IMAGE_FILE,
     RECORDS_FOLDER,
     STREAM_FILE,
@@ -38,27 +38,27 @@ from sigpipe.applications.line.folder import (
     window_folders,
     window_stacks,
 )
-from sigpipe.applications.line.inversion import (
+from sigpipe.applications.profile.inversion import (
     RESULT_FILE,
     load_chains,
     load_result,
     save_chains,
     save_model_report,
 )
-from sigpipe.applications.line.manifest import MANIFEST_FILE, RecordOutcome, RunManifest
-from sigpipe.applications.line.petro import MODEL_FILE, save_soil_report
-from sigpipe.applications.line.picking import CURVES_FILE, load_curves, save_curve_report
-from sigpipe.applications.line.processing import (
+from sigpipe.applications.profile.manifest import MANIFEST_FILE, RecordOutcome, RunManifest
+from sigpipe.applications.profile.petro import MODEL_FILE, save_soil_report
+from sigpipe.applications.profile.picking import CURVES_FILE, load_curves, save_curve_report
+from sigpipe.applications.profile.processing import (
     DISPERSIONS,
-    LineProcessing,
     ProcessingMode,
+    ProfileProcessing,
     muted,
     read_record,
     shot_time,
     trigger_shift,
     window_records,
 )
-from sigpipe.applications.line.products import save_line, save_line_figures
+from sigpipe.applications.profile.products import save_profile_figures, save_profile_products
 from sigpipe.figures.records import plot_trace_spectra
 from sigpipe.figures.style import save_figure
 from sigpipe.objects.acquisition.acquisition import known_acquisition
@@ -77,15 +77,15 @@ logger = logging.getLogger(__name__)
 
 def measure_records(
     run_folder: Path,
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     profile: Profile,
     records: Sequence[RecordOutcome],
 ) -> None:
     """Each of `records` that run `run_folder` processed with `processing`, measured beside it:
     its report and its spectra; one `profile` no longer holds, not (its shot is the profile's to
     say). A muted record's noise is measured before its muting, on the stream the records' stage
-    saved so (record_before_muting), when at hand. On an active line, each trace's SNR first, and
-    the line's reach from them (line_reach), each record then measured within it."""
+    saved so (record_before_muting), when at hand. On an active profile, each trace's SNR first, and
+    the profile's reach from them (profile_reach), each record then measured within it."""
     limits = SignalLimits()
     active = profile.kind == ProfileKind.ACTIVE
     by_name = {record.name: record for record in profile.records}
@@ -116,7 +116,7 @@ def measure_records(
         )
         if found is not None:
             snrs[record.name] = found
-    reach_m = line_reach(list(snrs.values()), limits, _span(profile)) if active else None
+    reach_m = profile_reach(list(snrs.values()), limits, _span(profile)) if active else None
     band_hz = image_band(processing.windows)
     for record, path in done:
         stream = Stream.load(path)
@@ -151,8 +151,8 @@ def measure_run(
     records' stage saved them before their muting, those made first from their files:
     save_before_muting), its windows' images and correlations, their picks, their inversions (and their chains) and, with `silex_model_folder`,
     their soil columns of the Silex model in that folder (ValueError, nothing measured, when it
-    is refused: check_silex_model); then the line's products not saved since, saved with their
-    figures (save_line)."""
+    is refused: check_silex_model); then the profile's products not saved since, saved with their
+    figures (save_profile_products)."""
     card = None if silex_model_folder is None else check_silex_model(silex_model_folder)
     manifest = RunManifest.load(run_folder / MANIFEST_FILE)
     processing, profile = manifest.processing, manifest.profile
@@ -182,7 +182,7 @@ def measure_run(
             save_chains(folder, result)
         if card is not None and (folder / MODEL_FILE).exists():
             save_soil_report(folder, card)
-    save_line_figures(run_folder, save_line(run_folder, silex_model_folder))
+    save_profile_figures(run_folder, save_profile_products(run_folder, silex_model_folder))
 
 
 def unmeasured(run_folder: Path) -> tuple[Path, ...]:
@@ -228,9 +228,9 @@ def record_reports(run_folder: Path, records: Sequence[RecordOutcome]) -> dict[s
 
 
 def measured_reach_m(reports: Mapping[str, SignalReport]) -> float | None:
-    """The line's reach its records were measured within, as their `reports` say (measure_records
+    """The profile's reach its records were measured within, as their `reports` say (measure_records
     finds it once, from every record, and each report holds it); None where none was measured (a
-    passive line, no report). ValueError for reports measured within different reaches (measured
+    passive profile, no report). ValueError for reports measured within different reaches (measured
     apart: measure the run's records again)."""
     reaches_m = [report.reach_m for report in reports.values()]
     known_m = [reach_m for reach_m in reaches_m if reach_m is not None]
@@ -244,7 +244,7 @@ def measured_reach_m(reports: Mapping[str, SignalReport]) -> float | None:
 
 
 def measure_window(
-    processing: LineProcessing,
+    processing: ProfileProcessing,
     profile: Profile,
     window: Window,
     records_folder: Path,
@@ -254,7 +254,7 @@ def measure_window(
     beside its units: its image, with the band every record of it keeps usable (records_band);
     a passive or passive-active window's stacks of correlations (window_stacks: two where its
     records make two geometries), each from its virtual source, with its spectra, the window's
-    f-k selection's measures and how many stacks it holds, a muted line's noise on its
+    f-k selection's measures and how many stacks it holds, a muted profile's noise on its
     correlations made again from its records before their muting, as the records' stage saved
     them (not measured without them)."""
     image_report = measure_image(
@@ -307,7 +307,7 @@ def records_band(window: Window, records_folder: Path) -> tuple[float, float] | 
     return common_band(bands_hz)
 
 
-def shot_context(processing: LineProcessing, record: Record) -> tuple[float, float | None]:
+def shot_context(processing: ProfileProcessing, record: Record) -> tuple[float, float | None]:
     """Where `record`'s shot is on its processed file (s), and the shift its muting applied
     (None: not muted): muted, at 0 once moved by the trigger; not, where its file puts it (0
     when it says nothing)."""
@@ -316,7 +316,7 @@ def shot_context(processing: LineProcessing, record: Record) -> tuple[float, flo
     return shot_time(steps, record) - shift, shift if muted(steps) else None
 
 
-def window_muted(processing: LineProcessing, window: Window) -> bool:
+def window_muted(processing: ProfileProcessing, window: Window) -> bool:
     """Whether `processing` mutes a record of `window`."""
     return any(muted(processing.steps_of(name)) for name in window.records)
 
@@ -324,7 +324,7 @@ def window_muted(processing: LineProcessing, window: Window) -> bool:
 def image_band(windows: Pipeline) -> tuple[float, float] | None:
     """The band the images of a window's steps `windows` use (their first dispersion's
     min_frequency_hz and max_frequency_hz): what a signal's SNR and coherence are measured in;
-    None without one. A record's in the line's windows' band (LineProcessing.windows)."""
+    None without one. A record's in the profile's windows' band (ProfileProcessing.windows)."""
     dispersion = next((step for step in windows.steps if isinstance(step, DISPERSIONS)), None)
     if dispersion is None:
         return None
@@ -342,7 +342,7 @@ def save_before_muting(steps: Pipeline, raw: Stream, folder: Path) -> None:
 
 
 def record_before_muting(
-    processing: LineProcessing, record: Record, folder: Path
+    processing: ProfileProcessing, record: Record, folder: Path
 ) -> tuple[Stream, float] | None:
     """`record` before its muting, and where its shot is on it (s): what its noise is measured
     on, a muting zeroing the noise window after the slowest arrival and a trigger's shift the
@@ -358,11 +358,11 @@ def record_before_muting(
 
 
 def _correlations_before_muting(
-    processing: LineProcessing, profile: Profile, window: Window, records_folder: Path
+    processing: ProfileProcessing, profile: Profile, window: Window, records_folder: Path
 ) -> list[Stream] | None:
     """A muted passive-active window's stacks of correlations made again from its records before
     their muting (record_before_muting, in `records_folder`), by its steps before its image, a
-    geometry each in the order window_stacks holds them; None on another line, or without them
+    geometry each in the order window_stacks holds them; None on another profile, or without them
     all."""
     if processing.mode != ProcessingMode.PASSIVE_ACTIVE or not window_muted(processing, window):
         return None

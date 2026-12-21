@@ -27,8 +27,8 @@ from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     VOCABULARY_FILE,
     bundled_silex_model_folder,
 )
-from sigpipe.applications.line.modeling import Receivers
-from sigpipe.applications.line.processing import LineProcessing, ProcessingMode
+from sigpipe.applications.profile.modeling import Receivers
+from sigpipe.applications.profile.processing import ProcessingMode, ProfileProcessing
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, PlanarAcquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind
 from sigpipe.objects.beams.beam import Beam
@@ -53,7 +53,7 @@ from sigpipe.objects.grounds.petro_model import (
     SoilProperties,
     SoilType,
 )
-from sigpipe.objects.grounds.sections import LineSection, RockPhysicsGrid
+from sigpipe.objects.grounds.sections import ProfileSection, RockPhysicsGrid
 from sigpipe.objects.grounds.velocity_model import (
     Elastic,
     VelocityGrid,
@@ -204,12 +204,12 @@ GIVEN: dict[str, Callable[[], Any]] = {
     ),
     "Klauder": lambda: Klauder(start_frequency_hz=4.0, end_frequency_hz=80.0),
     "Profile": lambda: Profile(
-        name="line", kind=ProfileKind.ACTIVE, records=(), receivers=(HERE,), trace_indices=(0,)
+        name="profile", kind=ProfileKind.ACTIVE, records=(), receivers=(HERE,), trace_indices=(0,)
     ),
     "Defect": lambda: Defect(kind="dead", receiver_index=1),
     "Receivers": lambda: Receivers(count=2, spacing_m=1.0),
     "Pipeline": lambda: Pipeline(steps=(Save(),)),
-    "LineProcessing": lambda: LineProcessing(
+    "ProfileProcessing": lambda: ProfileProcessing(
         mode=ProcessingMode.ACTIVE,
         records=Pipeline(steps=(Save(),)),
         windows=Pipeline(steps=(Save(),)),
@@ -275,7 +275,7 @@ GIVEN: dict[str, Callable[[], Any]] = {
         grid=_instance(VelocityGrid),
         columns=VelocitySection(models=(_instance(VelocityModel),)),
     ),
-    "LineSection": lambda: LineSection(
+    "ProfileSection": lambda: ProfileSection(
         grid=_instance(VelocityGrid),
         windows=(),
         informed_elevations_m=np.full(2, -1.0),
@@ -490,7 +490,7 @@ MAY_HOLD_NAN: dict[str, set[str]] = {
         "compressional_velocities_m_per_s",
         "densities_kg_per_m3",
     },
-    "LineSection": {  # not known
+    "ProfileSection": {  # not known
         "informed_elevations_m",
         "interface_fractions",
         "shear_velocity_uncertainties",

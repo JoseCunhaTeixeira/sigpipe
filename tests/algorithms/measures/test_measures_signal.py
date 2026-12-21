@@ -243,7 +243,7 @@ def test_the_reach_is_where_the_traces_median_snr_falls_under_the_limit() -> Non
 
 
 def test_each_traces_snr_falls_where_its_wave_ends() -> None:
-    # The far two thirds of the line carry only noise.
+    # The far two thirds of the profile carry only noise.
     shot = _shot()
     rng = np.random.default_rng(1)
     xt = shot.amplitudes.copy()

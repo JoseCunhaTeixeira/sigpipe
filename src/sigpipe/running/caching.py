@@ -1,4 +1,4 @@
-"""A cache of files that cost long to make and are made again alike (a line's windows' images,
+"""A cache of files that cost long to make and are made again alike (a profile's windows' images,
 made again by each trial of its settings).
 
 Files are kept under a key their caller makes of all that decides them: what they are made of

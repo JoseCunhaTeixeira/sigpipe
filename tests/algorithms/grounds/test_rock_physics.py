@@ -3,7 +3,7 @@ average of the grains, the pore fluid's mix, Hertz-Mindlin's frame and Biot-Gass
 each step as santiludo 0.2.0 gave it on its ten soil types, sigpipe's (santiludo_reference.json,
 pinned from it: two columns of the ten, 0.5 m each, in its order and reversed, the water table
 2.5 m down, its three effective pressures); a soil's own properties, and their refusals; the
-profile saved by its full names and loaded as it was."""
+RockPhysicsColumn saved by its full names and loaded as it was."""
 
 import json
 from pathlib import Path
@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from sigpipe.algorithms.grounds.rock_physics import rock_physics
 from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.grounds.petro_model import SOILS, PetroModel, SoilProperties, SoilType
-from sigpipe.objects.grounds.rock_physics import EffectivePressure, RockPhysics, RockPhysicsProfile
+from sigpipe.objects.grounds.rock_physics import EffectivePressure, RockPhysics, RockPhysicsColumn
 
 REFERENCE: dict[str, Any] = json.loads(
     (DATA / "santiludo_reference.json").read_text(encoding="utf-8")
@@ -26,7 +26,7 @@ REFERENCE: dict[str, Any] = json.loads(
 CASES = {f"{case['column']}, kk {case['kk']}": case for case in REFERENCE["cases"]}
 # santiludo's effective pressures, by its kk.
 PRESSURES: dict[int, EffectivePressure] = {1: "constant", 2: "overburden", 3: "suction"}
-# Each step's outputs, by the profile's field and santiludo's name: by the sample (van
+# Each step's outputs, by the RockPhysicsColumn's field and santiludo's name: by the sample (van
 # Genuchten's, the fluid's, the frame's, the velocities), and by the layer (Hill's average of the
 # grains). The depths are santiludo's zs, negated.
 SAMPLED = {
@@ -100,7 +100,7 @@ def test_each_sample_is_its_layers_where_a_thickness_is_no_whole_number_of_sampl
     )
 
 
-def _column(soil: SoilProperties) -> RockPhysicsProfile:
+def _column(soil: SoilProperties) -> RockPhysicsColumn:
     # A column of one soil of its own properties.
     column = PetroModel(
         thicknesses_m=np.array([4.0]),
@@ -113,11 +113,11 @@ def _column(soil: SoilProperties) -> RockPhysicsProfile:
     return rock_physics(column, depth_step_m=0.05)
 
 
-def test_a_soils_own_properties_move_its_profile() -> None:
+def test_a_soils_own_properties_move_its_rock_physics() -> None:
     loam = _column(LOAM)
     depths_m = loam.depths_m  # the table 2 m down
     above, under = depths_m < 1.9, depths_m > 2.1
-    # Its own properties, a type's: the type's profile.
+    # Its own properties, a type's: the type's rock physics.
     for field in SAMPLED:
         np.testing.assert_array_equal(
             getattr(_column(LOAM.model_copy()), field), getattr(loam, field)
@@ -182,16 +182,16 @@ def test_a_soil_columns_rock_physics_is_its_soils_properties() -> None:
     found = rock_physics(model)
     # The same column, each soil of its own properties: its type's.
     expected = rock_physics(model.replace(soils=model.properties))
-    for field in RockPhysicsProfile.model_fields:
+    for field in RockPhysicsColumn.model_fields:
         np.testing.assert_array_equal(getattr(found, field), getattr(expected, field))
 
 
-def test_a_rock_physics_profile_saved_loads_as_it_was(tmp_path: Path) -> None:
-    profile = _column(LOAM)
-    profile.save(tmp_path / "rock_physics.hdf5")
-    loaded = RockPhysicsProfile.load(tmp_path / "rock_physics.hdf5")
-    for field in RockPhysicsProfile.model_fields:
-        np.testing.assert_array_equal(getattr(loaded, field), getattr(profile, field))
+def test_a_rock_physics_column_saved_loads_as_it_was(tmp_path: Path) -> None:
+    physics = _column(LOAM)
+    physics.save(tmp_path / "rock_physics.hdf5")
+    loaded = RockPhysicsColumn.load(tmp_path / "rock_physics.hdf5")
+    for field in RockPhysicsColumn.model_fields:
+        np.testing.assert_array_equal(getattr(loaded, field), getattr(physics, field))
         assert getattr(loaded, field).dtype == np.float64
     assert loaded.depths_m.size == loaded.shear_velocities_m_per_s.size == 80
     assert loaded.grain_densities_kg_per_m3.size == 1
@@ -202,7 +202,7 @@ def test_an_effective_pressure_other_than_santiludos_three_is_refused() -> None:
         RockPhysics(effective_pressure="hydrostatic")  # pyright: ignore[reportArgumentType]
 
 
-def test_a_rock_physics_profile_saves_by_full_names(tmp_path: Path) -> None:
+def test_a_rock_physics_column_saves_by_full_names(tmp_path: Path) -> None:
     column = PetroModel(
         thicknesses_m=np.array([1.0, 2.0]),
         soils=(SoilType.SAND, SoilType.CLAY),
