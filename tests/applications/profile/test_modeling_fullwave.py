@@ -254,15 +254,26 @@ def test_a_profile_is_checked_and_timed_on_the_runs_of_model_profile(
     def time_runs(
         given: list[runs.Run],
         workers: int = 1,
-        on_progress: ProgressCallback | None = None,  # noqa: ARG001
+        on_progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,  # noqa: ARG001
     ) -> ModelingTime:
         timed.extend(given)
+        if on_progress is not None:
+            on_progress(0, 1)
+            on_progress(1, 1)
         return runs.modeling_time(workers, len(given), 0, [], mpi=False)
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
+    meshing: list[tuple[int, int]] = []
+    timing: list[tuple[int, int]] = []
 
-    checked = check_profile(FIVE, 2, frame_count=4)
+    checked = check_profile(
+        FIVE,
+        2,
+        on_progress=lambda done, total: meshing.append((done, total)),
+        on_timing=lambda done, total: timing.append((done, total)),
+        frame_count=4,
+    )
     model_profile(FIVE, 2, frame_count=4, on_waves=lambda _run, _waves: None)
 
     assert [run.key for run in timed] == [run.key for run in specfem_runs]
@@ -273,6 +284,8 @@ def test_a_profile_is_checked_and_timed_on_the_runs_of_model_profile(
     assert modeling_time is not None and (modeling_time.cores, modeling_time.run_count) == (2, 5)
     assert modeling_time.preparing_s > 0.0
     assert abs(modeling_time.duration_s - modeling_time.preparing_s) < DURATION_MARGIN_S
+    # Its meshing told over its five runs, then its timing over its trials.
+    assert meshing == [(done, 5) for done in range(6)] and timing == [(0, 1), (1, 1)]
 
 
 def test_a_profile_checked_untimed_is_meshed_and_checked_its_modeling_never_tried(

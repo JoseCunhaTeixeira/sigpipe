@@ -160,11 +160,9 @@ _STEP_LINE = "Time step number"
 _STEP_CLOCK = re.compile(
     rf"{_STEP_LINE}\s+(\d+).*?Elapsed time in seconds\s*=\s*([0-9.EeDd+-]+)", re.DOTALL
 )
-# The steps a trial of a modeling runs (the run's, where fewer), how often its solver reports one,
-# and the most layouts a modeling's trials try (its rounds a core each, then its last).
+# The steps a trial of a modeling runs (the run's, where fewer) and how often its solver reports one.
 TRIAL_STEP_COUNT = 320
 TRIAL_INFO_STEP_COUNT = 64
-MAX_TRIAL_COUNT = 2
 # The most the runs kept keep of frames, together (bytes).
 MAX_KEPT_FRAMES_BYTES = 2 * 1_024**3
 # The lock each call holds on the runs kept, beside them in the cache.
@@ -745,7 +743,7 @@ def time_runs(
     stop: threading.Event | None = None,
 ) -> ModelingTime:
     """How long simulate takes to model `runs` on the `workers` cores, those it reads from the
-    cache left out: its rounds (shared_cores'; at most MAX_TRIAL_COUNT layouts) each tried once,
+    cache left out: its rounds (shared_cores'; two layouts at most) each tried once,
     as many copies at once as the round models runs, each on its processes, of the first run to
     model cut to a few hundred steps (_trial), its start timed from its launch and its steps by
     SPECFEM2D's own clock (_step_clock); `on_progress(done, total)` told first and as each layout

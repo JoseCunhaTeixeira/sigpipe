@@ -19,7 +19,6 @@ from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     element_qualities,
 )
 from sigpipe.algorithms.forward.waveform.fullwave.runs import (
-    MAX_TRIAL_COUNT,
     Frames,
     check_cores,
     modeling_time,
@@ -135,6 +134,7 @@ def check_shots(
     frame_count: int | None = None,
     workers: int = 1,
     on_progress: ProgressCallback | None = None,
+    on_timing: ProgressCallback | None = None,
     stop: threading.Event | None = None,
 ) -> ProfileCheck:
     """The Check of the shots shots.synthesize_shots models from the same arguments: their runs
@@ -143,9 +143,9 @@ def check_shots(
     `frame_count` frames where given), then their modeling tried (runs.time_runs): its time, the
     meshing and the preparing its preparing_s, checked (modeling_time_check) with the other
     meshing's speedup where it warns; where the time step fails, a Time to model saying it is not
-    measured (the runs would be unstable). `on_progress(done, total)` told over the meshes (the
-    trials yet to come counted at their most, MAX_TRIAL_COUNT, where timed), then the trials.
-    `stop`, once set, ends it: Stopped. ValueError for fewer than one core, before any meshing."""
+    measured (the runs would be unstable). `on_progress(done, total)` told over the meshes, then
+    `on_timing(done, total)` over the trials, where timed (runs.time_runs'). `stop`, once set, ends
+    it: Stopped. ValueError for fewer than one core, before any meshing."""
     check_cores(workers)
     plans, run_rows = shot_runs(
         ground,
@@ -155,14 +155,8 @@ def check_shots(
         receiver_depths_m,
         settings,
     )
-    trial_count = MAX_TRIAL_COUNT if timed else 0
-
-    def meshing(done: int, total: int) -> None:
-        if on_progress is not None:
-            on_progress(done, total + trial_count)
-
     started_s = time.perf_counter()
-    meshed = meshed_runs(plans, run_rows, wavelet, settings, workers, meshing, stop)
+    meshed = meshed_runs(plans, run_rows, wavelet, settings, workers, on_progress, stop)
     meshing_s = time.perf_counter() - started_s
     checks = runs_checks(meshed, wavelet, settings)
     _resolution, _shapes, time_step, _edges = checks
@@ -180,12 +174,7 @@ def check_shots(
         for plan, run in zip(plans, meshed, strict=True)
     ]  # fmt: skip
     preparing_s = meshing_s + time.perf_counter() - started_s
-
-    def trying(done: int, total: int) -> None:
-        if on_progress is not None:
-            on_progress(len(plans) + done, len(plans) + total)
-
-    tried = time_runs(runs, workers, trying, stop)
+    tried = time_runs(runs, workers, on_timing, stop)
     modeling = modeling_time(
         tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s, mpi=tried.mpi
     )

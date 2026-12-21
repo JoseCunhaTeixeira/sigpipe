@@ -699,12 +699,14 @@ def check_profile(
     *,
     timed: bool = True,
     frame_count: int | None = None,
+    on_timing: ProgressCallback | None = None,
 ) -> ProfileCheck:
     """The Check of the profile `description` describes, modeled by model_profile on the `workers`
     cores (checks.check_shots, on the runs model_profile models): a drawing's grid checked first
     (checks.grid_check), the runs neither meshed nor checked where it fails; its runs meshed and
     checked, then, where `timed`, their modeling tried (their waves `frame_count` frames where
-    given); `on_progress(done, total)` told over both. `stop`, once set, stops it
+    given); `on_progress(done, total)` told over the meshes, `on_timing(done, total)` over the
+    trials. `stop`, once set, stops it
     (sigpipe.running.tasks.Stopped). Called from a script, under its guard as model_profile.
     ValueError as model_profile's for a profile that lacks its receivers or a shot, or that the
     physics refuses."""
@@ -736,6 +738,7 @@ def check_profile(
         frame_count=frame_count,
         workers=workers,
         on_progress=on_progress,
+        on_timing=on_timing,
         stop=stop,
     )
     return checked.replace(checks=(*grid, *checked.checks))

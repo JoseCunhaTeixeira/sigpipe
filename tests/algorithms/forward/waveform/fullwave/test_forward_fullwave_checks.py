@@ -526,7 +526,8 @@ def test_a_profiles_check_meshes_its_runs_checks_them_and_times_them(
         return modeling_time(workers, len(runs), 0, [], mpi=False)
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
-    seen: list[tuple[int, int]] = []
+    meshing: list[tuple[int, int]] = []
+    timing: list[tuple[int, int]] = []
     places = (
         shot_positions_m(PROFILE), shot_depths_m(PROFILE),
         np.asarray(receiver_positions_m(PROFILE.receivers)),
@@ -536,23 +537,27 @@ def test_a_profiles_check_meshes_its_runs_checks_them_and_times_them(
 
     profile = check_shots(
         lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=2,
-        on_progress=lambda done, total: seen.append((done, total)),
+        on_progress=lambda done, total: meshing.append((done, total)),
+        on_timing=lambda done, total: timing.append((done, total)),
     )  # fmt: skip
 
     assert [check.name for check in profile.checks] == [*NAMES, "Time to model"]
     assert profile.modeling_time is not None and profile.modeling_time.run_count == 3
     assert profile.modeling_time.preparing_s > 0.0
     assert len(tried) == 1 and len(tried[0]) == 3
-    assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
+    # Its meshing told over its runs, then its timing over its trials, each on its own.
+    assert meshing == [(0, 3), (1, 3), (2, 3), (3, 3)] and timing == [(0, 1), (1, 1)]
 
     # Untimed: meshed and checked, nothing tried.
-    seen.clear()
+    meshing.clear()
+    timing.clear()
     untimed = check_shots(
         lens, *places, PLANE_STRAIN, quantity="displacement", timed=False, workers=2,
-        on_progress=lambda done, total: seen.append((done, total)),
+        on_progress=lambda done, total: meshing.append((done, total)),
+        on_timing=lambda done, total: timing.append((done, total)),
     )  # fmt: skip
     assert untimed == ProfileCheck(checks=profile.checks[:4], modeling_time=None)
-    assert len(tried) == 1 and seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
+    assert len(tried) == 1 and meshing == [(0, 3), (1, 3), (2, 3), (3, 3)] and timing == []
 
     # A time step over a run's stable limit: the runs could not be modeled, the modeling not tried,
     # the Time to model saying so.

@@ -138,7 +138,8 @@ few hundred steps, reading SPECFEM2D's own clock, the runs kept left out (`Model
 meshing's time, each round's, the whole, and whether Open MPI split its runs), warning past an hour
 (`LONG_MODELING_S`), how its runs share the cores and how long their meshing took said in the
 check's `details`; where the time step fails, the runs would be unstable: not tried, the time not
-measured.
+measured. It tells its progress twice, each the done of a total: its runs meshed (`on_progress`),
+then its trials (`on_timing`).
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another
