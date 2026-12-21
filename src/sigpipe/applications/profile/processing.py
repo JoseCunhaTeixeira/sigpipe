@@ -1,6 +1,7 @@
 """A profile's processing: its mode, its windows, each record's steps (the records' or a record's
-own) and each window's, written as YAML; the rules it must meet on a profile (`check_profile`), and
-a record and a window's records as the profile reads them (`read_record`, `window_records`)."""
+own) and each window's, written as YAML; the rules it must meet on a profile
+(`check_processing`), and a record and a window's records as the profile reads them
+(`read_record`, `window_records`)."""
 
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
@@ -87,7 +88,7 @@ class ProfileProcessing(Model):
         return load_yaml(path, cls, "profile's processing")
 
 
-def check_profile(processing: ProfileProcessing, profile: Profile) -> None:
+def check_processing(processing: ProfileProcessing, profile: Profile) -> None:
     """`processing` checked against `profile` before any work: ValueError with every problem
     found, a line each. The rules its steps check in every window that depend on the profile,
     and those without which a step would leave nothing (a window past the records' data, an
@@ -140,8 +141,8 @@ def trigger_shift(steps: Pipeline, record: Record) -> float:
 
 
 def muting_keeps_everything(steps: Pipeline, records: Iterable[Record]) -> bool:
-    """Whether `steps` hold a Shift or a Mute that keep everything of `records`, which check_profile
-    refuses: no time nor velocity to mute by, and no record moved by its trigger
+    """Whether `steps` hold a Shift or a Mute that keep everything of `records`, which
+    check_processing refuses: no time nor velocity to mute by, and no record moved by its trigger
     (trigger_shift)."""
     shift, mute = steps.first(Shift), steps.first(Mute)
     if shift is None and mute is None:

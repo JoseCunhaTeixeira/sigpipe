@@ -41,7 +41,7 @@ from sigpipe.applications.profile.measuring import (
 )
 from sigpipe.applications.profile.processing import (
     ProfileProcessing,
-    check_profile,
+    check_processing,
     count_positions,
     read_record,
     window_records,
@@ -104,9 +104,9 @@ def run_profile(
     run folder in `runs_folder`, on `workers` processes; its manifest written, which records the
     versions of sigpipe and of `packages` (the application's) and how the run ended.
 
-    `processing` is checked first (check_profile): nothing is written for one that does not fit. A
-    record or a window that fails does not stop the run: its error goes to run.json and to its
-    folder's ERROR_LOG_FILE, and a window whose record failed fails with it. The run is being
+    `processing` is checked first (check_processing): nothing is written for one that does not
+    fit. A record or a window that fails does not stop the run: its error goes to run.json and to
+    its folder's ERROR_LOG_FILE, and a window whose record failed fails with it. The run is being
     computed while it runs (computing: its lock held, being_computed says so), and its manifest
     grows with it (write_manifest): written as it starts, once its records are done and as each
     window finishes, its end None until it ends.
@@ -123,7 +123,7 @@ def run_profile(
     stands.
     """
     profile_folder, runs_folder = profile_folder.resolve(), runs_folder.resolve()
-    check_profile(processing, profile)
+    check_processing(processing, profile)
     windows = build_windows(profile, processing.windowing)
     inputs = input_files(profile, profile_folder)  # as they are when the run starts
     check(stop)

@@ -73,7 +73,7 @@ from sigpipe.applications.profile.processing import (
     MODES,
     ProcessingMode,
     ProfileProcessing,
-    check_profile,
+    check_processing,
     muting_keeps_everything,
     read_record,
     shot_time,
@@ -381,14 +381,14 @@ def test_a_processing_that_would_leave_nothing_is_refused(
     records_folder: Path, profile: str, processing: ProfileProcessing, said: str
 ) -> None:
     with pytest.raises(ValueError, match=said):
-        check_profile(processing, read_profile(records_folder / profile))
+        check_processing(processing, read_profile(records_folder / profile))
 
 
 def test_every_problem_is_said_a_line_each(records_folder: Path) -> None:
     longer = ACTIVE.replace(windowing=WINDOWING.replace(receiver_count=13))
 
     with pytest.raises(ValueError) as refused:
-        check_profile(
+        check_processing(
             with_records(longer, FilterIIR(max_frequency_hz=600.0)),
             read_profile(records_folder / "shots"),
         )
@@ -604,7 +604,8 @@ def test_a_muting_keeps_everything_with_no_bound_and_no_record_moved(records_fol
     def keeps(steps: tuple[Step, ...], of: tuple[Record, ...] = records) -> bool:
         return muting_keeps_everything(with_records(ACTIVE, *steps).records, of)
 
-    # As check_profile refuses it: no time nor velocity to mute by, no record moved by its trigger.
+    # As check_processing refuses it: no time nor velocity to mute by, no record moved by its
+    # trigger.
     assert keeps((Shift(), Mute()))
     assert keeps((Mute(),)) and keeps((Shift(),))
     assert not keeps((Shift(), Mute(max_velocity_m_per_s=1_500.0)))
