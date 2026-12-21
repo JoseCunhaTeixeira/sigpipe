@@ -400,28 +400,24 @@ def making(
 def test_the_time_to_make_warns_past_an_hour() -> None:
     assert pytest.approx(3_600.0) == LONG_MAKING_S
     short = making_time_check(making(1_800.0), None)
-    assert (short.name, short.verdict, short.shot_indices) == ("Time to make", "holds", ())
+    assert (short.name, short.verdict, short.shot_indices) == ("Time to model", "holds", ())
     assert short.found == "About 30 min on 11 cores."
     long = making_time_check(making(7_200.0), ("rows", 3.04))
     assert long.verdict == "warns"
     assert long.found == (
-        "About 2.0 h on 11 cores, more than 60 min. Meshed in rows, each run would be about 3.0 "
-        "times faster."
+        "About 2.0 h on 11 cores. Meshed in rows, each run would be about 3.0 times faster."
     )
-    assert (
-        making_time_check(making(7_200.0), None).found
-        == "About 2.0 h on 11 cores, more than 60 min."
-    )
+    assert making_time_check(making(7_200.0), None).found == "About 2.0 h on 11 cores."
     days = making_time_check(making(3.9 * 86_400.0, cores=1), None)
-    assert days.found == "About 3.9 days on one core, more than 60 min."
+    assert days.found == "About 3.9 days on one core."
     kept = making_time_check(making(600.0, run_count=3, kept_count=2), None)
     assert kept.found == (
-        "About 10 min on 11 cores. 2 of 5 runs are already made, so the time covers only the rest."
+        "About 10 min on 11 cores. 2 of 5 runs are already modeled, so the time covers only the rest."
     )
     nothing = making_time_check(making(3.0, run_count=0, kept_count=5), None)
     assert (nothing.verdict, nothing.found) == (
         "holds",
-        "Nothing to run: every shot is already made.",
+        "Nothing to run: every shot is already modeled.",
     )
 
 
@@ -495,7 +491,7 @@ def test_a_lines_check_meshes_its_runs_checks_them_and_times_them(
         on_progress=lambda done, total: seen.append((done, total)),
     )  # fmt: skip
 
-    assert [check.name for check in line.checks] == [*NAMES, "Time to make"]
+    assert [check.name for check in line.checks] == [*NAMES, "Time to model"]
     assert line.making_time is not None and line.making_time.run_count == 3
     assert line.making_time.preparing_s > 0.0
     assert len(tried) == 1 and len(tried[0]) == 3

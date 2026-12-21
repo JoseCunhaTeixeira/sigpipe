@@ -264,7 +264,7 @@ def test_a_line_is_checked_and_timed_on_the_runs_model_line_makes(
 
     assert [run.key for run in timed] == [run.key for run in specfem_runs]
     assert [check.name for check in line.checks] == [
-        "Mesh resolution", "Element shapes", "Time step", "Edges", "Time to make",
+        "Mesh resolution", "Element shapes", "Time step", "Edges", "Time to model",
     ]  # fmt: skip
     making = line.making_time
     assert making is not None and (making.cores, making.run_count) == (2, 5)

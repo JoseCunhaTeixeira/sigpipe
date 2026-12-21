@@ -210,16 +210,14 @@ def runs_checks(
 
 
 def making_time_check(making: MakingTime, speedup: tuple[Meshing, float] | None) -> Check:
-    """The Time to make check of `making` (check_shots'): how long it lasts on its cores, warning
+    """The Time to model check of `making` (check_shots'): how long it lasts on its cores, warning
     past LONG_MAKING_S, with `speedup` (other_meshing_speedup's) where it warns; the runs already
     made (kept) counted apart."""
     if making.run_count == 0:
-        return _check("Time to make", "Nothing to run: every shot is already made.", ())
+        return _check("Time to model", "Nothing to run: every shot is already modeled.", ())
     long = making.duration_s > LONG_MAKING_S
     cores = "one core" if making.cores == 1 else f"{making.cores} cores"
-    found = f"About {_duration_text(making.duration_s)} on {cores}" + (
-        f", more than {_duration_text(LONG_MAKING_S)}." if long else "."
-    )
+    found = f"About {_duration_text(making.duration_s)} on {cores}."
     if long and speedup is not None:
         meshing, ratio = speedup
         found += (
@@ -229,10 +227,10 @@ def making_time_check(making: MakingTime, speedup: tuple[Meshing, float] | None)
     if making.kept_count:
         found += (
             f" {making.kept_count} of {making.run_count + making.kept_count} runs are already "
-            "made, so the time covers only the rest."
+            "modeled, so the time covers only the rest."
         )
     return Check(
-        name="Time to make", found=found, verdict="warns" if long else "holds", shot_indices=()
+        name="Time to model", found=found, verdict="warns" if long else "holds", shot_indices=()
     )
 
 
