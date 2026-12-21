@@ -224,7 +224,7 @@ class MakingRound(Model):
 
 
 class MakingTime(Model):
-    """How long a line's making takes on its `cores` (runs.time_runs, shots.time_shots): its runs
+    """How long a line's making takes on its `cores` (runs.time_runs, checks.check_shots): its runs
     to make (`run_count`) and read from the cache (`kept_count`), the time meshing them and
     writing their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole
     (`duration_s`: the preparing, then each round's runs, their start and steps, round after

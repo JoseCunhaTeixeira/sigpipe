@@ -550,7 +550,7 @@ def steps_per_sample(mesh: Mesh, sampling_frequency_hz: float, settings: Specfem
     `sampling_frequency_hz`): the fewest that keep its step at or under the mesh's stable one, or
     the settings'. ValueError where the settings' step is above the mesh's stable one."""
     time_step_s = settings.time_step_s
-    if time_step_s is not None and time_step_s > mesh.max_time_step_s:
+    if not time_step_stable(mesh, settings):
         raise ValueError(
             f"time_step_s ({time_step_s:g} s) is above the mesh's stable time step "
             f"({mesh.max_time_step_s:g} s). Use a smaller time_step_s."
@@ -558,6 +558,12 @@ def steps_per_sample(mesh: Mesh, sampling_frequency_hz: float, settings: Specfem
     return math.ceil(
         1 / (sampling_frequency_hz * (mesh.max_time_step_s if time_step_s is None else time_step_s))
     )
+
+
+def time_step_stable(mesh: Mesh, settings: Specfem2D) -> bool:
+    """Whether a run of `mesh` is stable at the settings' time step: none set (the mesh's own), or
+    at or under the mesh's stable one."""
+    return settings.time_step_s is None or settings.time_step_s <= mesh.max_time_step_s
 
 
 def pml_damping(mesh: Mesh, settings: Specfem2D) -> float:

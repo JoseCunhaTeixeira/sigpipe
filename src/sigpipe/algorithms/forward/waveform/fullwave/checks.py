@@ -1,11 +1,14 @@
-"""A drawing's grid and a shot's mesh checked, what each found and whether it holds what
-SPECFEM2D's validation held (docs/specfem2d.md): the mesh of the run that makes a shot, as the
-runs mesh it (shots.shot_runs), and its points per wavelength, the shapes of its elements, what the
-run costs (its elements, its C-PML's apart, its time step, its steps: run_cost_s) and its absorbing
-layers; and what the line costs (in plane strain meshed either way, free-form or in rows), held
-under LONG_LINE_S."""
+"""A line's Check: a drawing's grid checked for ground under its surface (grid_check), the line's
+runs meshed as its making meshes them (shots.shot_runs, shots.meshed_runs) and checked against what
+SPECFEM2D's validation held (docs/specfem2d.md: runs_checks), each check naming the shots of the
+runs it fails in, then the making tried on the cores given (runs.time_runs) and told against
+LONG_MAKING_S, with how much faster a run would be meshed the other way (other_meshing_speedup):
+check_shots. And a shot's mesh, the one its run meshes (shot_mesh). The texts say what was found
+in a person's words, what to change left to the program that shows them."""
 
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Iterable, Sequence
 from typing import Literal
 
 import numpy as np
@@ -13,22 +16,37 @@ import numpy as np
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import (
     GLL_POINT_COUNT,
     MIN_ELEMENT_QUALITY,
-    STABLE_FRACTION,
     element_qualities,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import pml_damping, steps_per_sample
-from sigpipe.algorithms.forward.waveform.fullwave.shots import run_duration, run_mesh, shot_runs
+from sigpipe.algorithms.forward.waveform.fullwave.runs import (
+    MAX_TRIAL_COUNT,
+    Frames,
+    check_cores,
+    making_time,
+    steps_per_sample,
+    time_runs,
+    time_step_stable,
+)
+from sigpipe.algorithms.forward.waveform.fullwave.shots import (
+    meshed_runs,
+    prepared_run,
+    run_mesh,
+    shot_runs,
+)
 from sigpipe.algorithms.grounds.drawing.picture import empty_cells
-from sigpipe.objects.forward.checks import Check
-from sigpipe.objects.forward.mesh import Mesh
+from sigpipe.objects.forward.checks import Check, LineCheck
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun, RunPlan
 from sigpipe.objects.forward.modeling import (
     PML_ELEMENT_COUNT,
     POINTS_PER_WAVELENGTH,
+    MakingTime,
     Meshing,
     Specfem2D,
 )
 from sigpipe.objects.forward.wavelet import Wavelet
 from sigpipe.objects.grounds.drawing import Drawing, ModeledGround
+from sigpipe.objects.records.stream import MotionQuantity
+from sigpipe.running.tasks import ProgressCallback
 
 # What a run costs on one core (s), an element and a time step, elastic or with attenuation (its
 # standard linear solids' memory variables): a plain element's, then a C-PML element's, which
@@ -37,8 +55,15 @@ ELEMENT_STEP_COSTS_S: dict[Literal["elastic", "viscoelastic"], tuple[float, floa
     "elastic": (0.55e-6, 1.9e-6),
     "viscoelastic": (0.95e-6, 6.0e-6),
 }
-# A line that runs longer than this on one core (s) is told so (line_cost_check): an hour.
-LONG_LINE_S = 3_600.0
+# A making that lasts longer than this on the cores given (s) warns (making_time_check): an hour.
+LONG_MAKING_S = 3_600.0
+# How many times faster the other meshing must run a run to be told (other_meshing_speedup).
+FASTER_MESHING_RATIO = 1.1
+# How far under POINTS_PER_WAVELENGTH a mesh still holds (relative): one made at exactly the
+# points asked, but for float's last digits.
+_RESOLUTION_MARGIN = 1e-9
+# The most shots a check names (shots_text), more counted.
+_NAMED_SHOT_COUNT = 4
 # Each meshing as the checks name it.
 _MESHINGS: dict[Meshing, str] = {"free": "free-form", "rows": "in rows"}
 
@@ -70,172 +95,185 @@ def shot_mesh(
 
 
 def grid_check(drawing: Drawing, cells: np.ndarray) -> Check:
-    """Whether every cell of the drawing's grid under its surface (`cells`, picture.painted's)
-    holds ground: a shape, a layer or the background."""
+    """The Ground check: whether every cell of the drawing's grid under its surface (`cells`,
+    picture.painted's) holds ground, a shape, a layer or the background, the soils' velocities
+    known (picture.empty_cells). Where one does not, the meshes are not made: they wait for it."""
     empty = empty_cells(drawing, cells)
-    found = "Every cell under the surface has ground." if empty is None else empty
-    return Check(name="grid", found=found, holds=empty is None)
-
-
-def mesh_checks(
-    mesh: Mesh,
-    wavelet: Wavelet,
-    quality_factor: float | None,
-    settings: Specfem2D,
-    sampling_frequency_hz: float,
-    duration_s: float,
-) -> tuple[Check, Check, Check, Check]:
-    """The checks of a shot's `mesh` run by `settings` for records `duration_s` (s) long at
-    `sampling_frequency_hz`, with the line's `quality_factor` (None: elastic):
-
-    - the points per S wavelength at the wavelet's highest frequency, the least of the
-      elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·length), its length the longest
-      edge of the element: POINTS_PER_WAVELENGTH at least;
-    - the elements' shapes: none folded or degenerate, none with a corner of a quality under
-      MIN_ELEMENT_QUALITY (mesh.element_qualities), a sentence for each problem found;
-    - what the run costs, in one sentence: its elements, its time step (at or under the mesh's
-      stable one), the steps the run takes (run_duration: the wavelet's lead, the record and the
-      taper) and what they cost (run_cost_s);
-    - the absorbing layers: C-PML's, PML_ELEMENT_COUNT elements thick at least, their thickness
-      beside and below and how it damps and stretches them; Stacey's condition and free edges, on
-      the domain's edges with no layer, hold, said so."""
-    highest_frequency_hz = wavelet.highest_frequency_hz
-    least = _points_per_wavelength(mesh, highest_frequency_hz)
-    points = Check(
-        name="points per wavelength",
-        found=(
-            f"{least:.2f} points per S wavelength at {highest_frequency_hz:.3g} Hz in the worst "
-            f"element ({POINTS_PER_WAVELENGTH:g} validated)"
-        ),
-        holds=least >= POINTS_PER_WAVELENGTH * (1 - 1e-9),
-    )
-    qualities = element_qualities(mesh)
-    folded, skewed = int((qualities <= 0).sum()), int((qualities < MIN_ELEMENT_QUALITY).sum())
-    problems = [
-        *([f"{folded} elements are folded or degenerate"] if folded else []),
-        *(
-            [
-                (
-                    f"{skewed - folded} elements have a corner with a quality under "
-                    f"{MIN_ELEMENT_QUALITY:g}"
-                )
-            ]
-            if skewed > folded
-            else []
-        ),
-    ]
-    drawing = Check(
-        name="element shapes",
-        found=(
-            ". ".join(problems) + f". The least quality is {qualities.min():.3g}."
-            if problems
-            else (
-                f"No element is folded or skewed under {MIN_ELEMENT_QUALITY:g}. The least quality "
-                f"is {qualities.min():.2g}, the median {np.median(qualities):.2g}."
-            )
-        ),
-        holds=not problems,
-    )
-    try:
-        steps_in_sample, step_count, run_s = _run_steps(
-            mesh, wavelet, settings, sampling_frequency_hz, duration_s
-        )
-    except ValueError as error:
-        cost = Check(name="run cost", found=str(error), holds=False)
-    else:
-        cost_s = run_cost_s(mesh, step_count, quality_factor, settings)
-        cost = Check(
-            name="run cost",
-            found=(
-                f"{len(mesh.element_nodes):_} elements. The time step is "
-                f"{1 / (sampling_frequency_hz * steps_in_sample):.3g} s, and the mesh's stable "
-                f"time step is {mesh.max_time_step_s:.3g} s ({STABLE_FRACTION:g} of the critical "
-                f"one). {step_count:_} steps cover the run's {run_s:.3g} s, the record's "
-                f"{duration_s:.3g} s plus the wavelet's lead and the taper. About "
-                f"{_duration_text(cost_s)} on one core."
-            ),
-            holds=True,
-        )
-    return points, drawing, cost, _absorbing_check(mesh, settings)
-
-
-def _absorbing_check(mesh: Mesh, settings: Specfem2D) -> Check:
-    """The check of how `mesh`'s sides and bottom absorb under `settings` (mesh_checks')."""
-    if settings.absorbing_boundary == "none":
-        return Check(
-            name="absorbing layers",
-            found="Free edges. Waves reflect off the domain's sides and bottom.",
-            holds=True,
-        )
-    if settings.absorbing_boundary == "stacey":
-        return Check(
-            name="absorbing layers",
-            found="No layer. Stacey's condition acts on the domain's edges, at the model's sides.",
-            holds=True,
-        )
-    beside_m, below_m = _pml_thickness_m(mesh)
-    found = (
-        f"C-PML {settings.pml_element_count} elements thick ({PML_ELEMENT_COUNT} validated), "
-        f"{beside_m:.3g} m at the sides and {below_m:.3g} m at the bottom. Its damping is "
-        f"{pml_damping(mesh, settings):.3g} times less than SPECFEM2D's. Its stretch goes up to "
-        f"{settings.max_pml_stretching:g}."
-    )
+    if empty is None:
+        return _check("Ground", "The drawing has no gaps under the surface.", ())
     return Check(
-        name="absorbing layers", found=found, holds=settings.pml_element_count >= PML_ELEMENT_COUNT
+        name="Ground",
+        found=f"{empty} The meshes are checked once this is fixed.",
+        verdict="fails",
+        shot_indices=(),
     )
 
 
-def line_cost_check(
-    mesh: Mesh,
+def check_shots(
     ground: ModeledGround,
     source_positions_m: Sequence[float],
     source_depths_m: Sequence[float],
-    receiver_positions_m: Sequence[float],
-    receiver_depths_m: Sequence[float],
+    receiver_positions_m: np.ndarray,
+    receiver_depths_m: np.ndarray,
+    sampling_frequency_hz: float,
+    duration_s: float,
     wavelet: Wavelet,
     quality_factor: float | None,
     settings: Specfem2D,
-    sampling_frequency_hz: float,
-    duration_s: float,
-    shot_index: int,
-) -> Check:
-    """What the line of shot_mesh's arguments costs on one core for records `duration_s` (s) long at
-    `sampling_frequency_hz`, with its `quality_factor` (None: elastic): its runs (shots.shot_runs)
-    each as long as that of shot `shot_index`, whose `mesh` is the one the settings make
-    (shot_mesh's), and in plane strain as long as it would be meshed the other way
-    (Specfem2D.meshing), or why that way does not mesh this ground (an axisymmetric run is meshed
-    free-form alone). It holds where the settings' line runs under LONG_LINE_S."""
+    *,
+    quantity: MotionQuantity,
+    timed: bool,
+    frame_count: int | None = None,
+    workers: int = 1,
+    on_progress: ProgressCallback | None = None,
+    stop: threading.Event | None = None,
+) -> LineCheck:
+    """The Check of the shots shots.synthesize_shots makes of the same arguments: their runs meshed
+    on the `workers` cores as it meshes them (meshed_runs) and checked (runs_checks); where `timed`
+    and the time step holds, the runs prepared as it prepares them (their waves' `frame_count`
+    frames where given), then their making tried (runs.time_runs): its time, the meshing and the
+    preparing its preparing_s, checked (making_time_check) with the other meshing's speedup where
+    it warns. `on_progress(done, total)` told over the meshes (the trials yet to come counted at
+    their most, MAX_TRIAL_COUNT, where timed), then the trials. `stop`, once set, ends it: Stopped.
+    ValueError for fewer than one core, before any meshing."""
+    check_cores(workers)
     plans, run_rows = shot_runs(
         ground,
         source_positions_m,
         source_depths_m,
-        np.asarray(receiver_positions_m),
-        np.asarray(receiver_depths_m),
+        receiver_positions_m,
+        receiver_depths_m,
         settings,
     )
-    count = len(plans)
-    try:
-        cost_s = count * _run_cost_s(
-            mesh, wavelet, quality_factor, settings, sampling_frequency_hz, duration_s
+    trial_count = MAX_TRIAL_COUNT if timed else 0
+
+    def meshing(done: int, total: int) -> None:
+        if on_progress is not None:
+            on_progress(done, total + trial_count)
+
+    started_s = time.perf_counter()
+    meshed = meshed_runs(plans, run_rows, wavelet, settings, workers, meshing, stop)
+    meshing_s = time.perf_counter() - started_s
+    checks = runs_checks(meshed, wavelet, settings)
+    time_step = checks[2]
+    if not timed or time_step.verdict == "fails":  # unstable runs are not made
+        return LineCheck(checks=checks, making_time=None)
+    started_s = time.perf_counter()
+    frames = None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity)
+    runs = [
+        prepared_run(
+            plan, run.mesh, wavelet, quality_factor, sampling_frequency_hz, duration_s, settings,
+            frames,
         )
-    except ValueError as error:
-        return Check(name="line cost", found=str(error), holds=False)
-    found = (
-        f"About {_duration_text(cost_s)} on one core, meshed {_MESHINGS[settings.meshing]}. The "
-        f"line takes {count} run{'s' if count > 1 else ''} as long as this shot's."
+        for plan, run in zip(plans, meshed, strict=True)
+    ]  # fmt: skip
+    preparing_s = meshing_s + time.perf_counter() - started_s
+
+    def trying(done: int, total: int) -> None:
+        if on_progress is not None:
+            on_progress(len(plans) + done, len(plans) + total)
+
+    tried = time_runs(runs, workers, trying, stop)
+    making = making_time(tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s)
+    speedup = (
+        other_meshing_speedup(
+            plans[0], meshed[0].mesh, wavelet, quality_factor, settings, sampling_frequency_hz
+        )
+        if making.duration_s > LONG_MAKING_S
+        else None
     )
-    if settings.geometry == "plane_strain":
-        other = settings.replace(meshing="rows" if settings.meshing == "free" else "free")
-        try:
-            other_mesh = run_mesh(plans[run_rows[shot_index][0]], wavelet, other)
-            other_s = count * _run_cost_s(
-                other_mesh, wavelet, quality_factor, other, sampling_frequency_hz, duration_s
+    return LineCheck(checks=(*checks, making_time_check(making, speedup)), making_time=making)
+
+
+def runs_checks(
+    meshed: Sequence[MeshedRun], wavelet: Wavelet, settings: Specfem2D
+) -> tuple[Check, Check, Check, Check]:
+    """The checks of a line's `meshed` runs (meshed_runs') run by `settings`, each naming the shots
+    of the runs it fails in:
+
+    - Mesh resolution: the points per S wavelength at the wavelet's highest frequency, the least
+      of the elements', (GLL_POINT_COUNT - 1)·Vs/(highest_frequency·length), its length the
+      longest edge of the element: POINTS_PER_WAVELENGTH at least;
+    - Element shapes: none folded or degenerate, none with a corner of a quality under
+      MIN_ELEMENT_QUALITY (mesh.element_qualities);
+    - Time step: the settings' at or under each mesh's stable one (runs.time_step_stable); none
+      set, each run takes its mesh's;
+    - Edges: C-PML's layers PML_ELEMENT_COUNT elements thick at least, the thinnest beside and
+      below the ground said; Stacey's condition holds; free edges warn, the waves they reflect
+      recorded."""
+    return (
+        _resolution_check(meshed, wavelet.highest_frequency_hz),
+        _shapes_check(meshed),
+        _time_step_check(meshed, settings),
+        _edges_check(meshed, settings),
+    )
+
+
+def making_time_check(making: MakingTime, speedup: tuple[Meshing, float] | None) -> Check:
+    """The Time to make check of `making` (check_shots'): how long it lasts on its cores, warning
+    past LONG_MAKING_S, with `speedup` (other_meshing_speedup's) where it warns; the runs already
+    made (kept) counted apart."""
+    if making.run_count == 0:
+        return _check("Time to make", "Nothing to run: every shot is already made.", ())
+    long = making.duration_s > LONG_MAKING_S
+    cores = "one core" if making.cores == 1 else f"{making.cores} cores"
+    found = f"About {_duration_text(making.duration_s)} on {cores}" + (
+        f", more than {_duration_text(LONG_MAKING_S)}." if long else "."
+    )
+    if long and speedup is not None:
+        meshing, ratio = speedup
+        found += (
+            f" Meshed {_MESHINGS[meshing]}, each run would be about {_figures_text(ratio)} times "
+            "faster."
+        )
+    if making.kept_count:
+        found += (
+            f" {making.kept_count} of {making.run_count + making.kept_count} runs are already "
+            "made, so the time covers only the rest."
+        )
+    return Check(
+        name="Time to make", found=found, verdict="warns" if long else "holds", shot_indices=()
+    )
+
+
+def other_meshing_speedup(
+    plan: RunPlan,
+    mesh: Mesh,
+    wavelet: Wavelet,
+    quality_factor: float | None,
+    settings: Specfem2D,
+    sampling_frequency_hz: float,
+) -> tuple[Meshing, float] | None:
+    """How many times faster the run of `plan`, meshed by `settings` as `mesh`, would run meshed
+    the other way (Specfem2D.meshing), that meshing named: what a record's sample costs it
+    (run_cost_s over its steps_per_sample), with the line's `quality_factor` (None: elastic) at
+    `sampling_frequency_hz`. None where it is not FASTER_MESHING_RATIO times faster, where that
+    meshing cannot mesh the run's ground (or Gmsh is missing), and for an axisymmetric run
+    (meshed free-form alone)."""
+    if settings.geometry != "plane_strain":
+        return None
+    other = settings.replace(meshing="rows" if settings.meshing == "free" else "free")
+    try:
+        ratio = _sample_cost_s(mesh, quality_factor, settings, sampling_frequency_hz) / (
+            _sample_cost_s(
+                run_mesh(plan, wavelet, other), quality_factor, other, sampling_frequency_hz
             )
-        except ValueError, ImportError:
-            found += f" It cannot be meshed {_MESHINGS[other.meshing]}."
-        else:
-            found += f" Meshed {_MESHINGS[other.meshing]}, about {_duration_text(other_s)}."
-    return Check(name="line cost", found=found, holds=cost_s <= LONG_LINE_S)
+        )
+    except ValueError, ImportError:
+        return None
+    return (other.meshing, ratio) if ratio > FASTER_MESHING_RATIO else None
+
+
+def shots_text(shot_indices: Iterable[int]) -> str:
+    """The shots `shot_indices` (from 0) as the checks name them, from 1: "shot 3", "shots 3 and
+    7", "shots 3, 7 and 12"; past _NAMED_SHOT_COUNT, the first ones and how many more."""
+    numbers = [str(index + 1) for index in shot_indices]
+    if len(numbers) == 1:
+        return f"shot {numbers[0]}"
+    if len(numbers) > _NAMED_SHOT_COUNT:
+        named = _NAMED_SHOT_COUNT - 1
+        return f"shots {', '.join(numbers[:named])} and {len(numbers) - named} more"
+    return f"shots {', '.join(numbers[:-1])} and {numbers[-1]}"
 
 
 def run_cost_s(
@@ -251,37 +289,161 @@ def run_cost_s(
     return step_count * ((elements - layers) * plain_s + layers * pml_s)
 
 
-def _run_steps(
-    mesh: Mesh,
-    wavelet: Wavelet,
-    settings: Specfem2D,
-    sampling_frequency_hz: float,
-    duration_s: float,
-) -> tuple[int, int, float]:
-    """The time steps in a sample of the run of `mesh`, the steps it takes and how long it runs
-    (s: run_duration) for records `duration_s` (s) long at `sampling_frequency_hz`. ValueError
-    where the settings' time step is above the mesh's stable one (steps_per_sample)."""
-    steps_in_sample = steps_per_sample(mesh, sampling_frequency_hz, settings)
-    run_s = run_duration(wavelet, duration_s, sampling_frequency_hz)
-    return steps_in_sample, round(run_s * sampling_frequency_hz) * steps_in_sample, run_s
+def _resolution_check(meshed: Sequence[MeshedRun], frequency_hz: float) -> Check:
+    """The Mesh resolution check of `meshed` at `frequency_hz` (runs_checks')."""
+    leasts = [_points_per_wavelength(run.mesh, frequency_hz) for run in meshed]
+    failing = _failing_shots(
+        meshed, [least < POINTS_PER_WAVELENGTH * (1 - _RESOLUTION_MARGIN) for least in leasts]
+    )
+    worst = min(leasts)
+    found = (
+        f"In {shots_text(failing)}, the worst element has only {worst:.3g} points per shear "
+        f"wavelength, and {POINTS_PER_WAVELENGTH:g} are needed."
+        if failing
+        else (
+            f"The worst element has {worst:.3g} points per shear wavelength at the source's top "
+            f"frequency, {frequency_hz:.3g} Hz. At least {POINTS_PER_WAVELENGTH:g} are needed."
+        )
+    )
+    return _check("Mesh resolution", found, failing)
 
 
-def _run_cost_s(
-    mesh: Mesh,
-    wavelet: Wavelet,
-    quality_factor: float | None,
-    settings: Specfem2D,
-    sampling_frequency_hz: float,
-    duration_s: float,
+def _shapes_check(meshed: Sequence[MeshedRun]) -> Check:
+    """The Element shapes check of `meshed` (runs_checks')."""
+    qualities = [element_qualities(run.mesh) for run in meshed]
+    failing = _failing_shots(
+        meshed, [bool((each < MIN_ELEMENT_QUALITY).any()) for each in qualities]
+    )
+    if not failing:
+        every = np.concatenate(qualities)
+        return _check(
+            "Element shapes",
+            (
+                "No element is folded or has a bad corner. Corner quality (0 is flat, 1 is "
+                f"square): worst {every.min():.2g}, median {np.median(every):.2g}, minimum allowed "
+                f"{MIN_ELEMENT_QUALITY:g}."
+            ),
+            (),
+        )
+    folded = sum(int((each <= 0).sum()) for each in qualities)
+    cornered = sum(int(((each > 0) & (each < MIN_ELEMENT_QUALITY)).sum()) for each in qualities)
+    parts = [
+        *([f"{folded} element{' is' if folded == 1 else 's are'} folded"] if folded else []),
+        *(
+            [
+                f"{cornered} element{' has' if cornered == 1 else 's have'} a corner of quality "
+                f"under {MIN_ELEMENT_QUALITY:g}"
+            ]
+            if cornered
+            else []
+        ),
+    ]
+    return _check("Element shapes", f"In {shots_text(failing)}, {' and '.join(parts)}.", failing)
+
+
+def _time_step_check(meshed: Sequence[MeshedRun], settings: Specfem2D) -> Check:
+    """The Time step check of `meshed` run by `settings` (runs_checks')."""
+    time_step_s = settings.time_step_s
+    if time_step_s is None:
+        return _check(
+            "Time step",
+            (
+                "No time step is set, so each shot's step comes from its mesh and stays under "
+                "that mesh's stable limit."
+            ),
+            (),
+        )
+    lowest_s = min(run.mesh.max_time_step_s for run in meshed)
+    unstable = [not time_step_stable(run.mesh, settings) for run in meshed]
+    failing = _failing_shots(meshed, unstable)
+    found = (
+        f"In {shots_text(failing)}, the time step of {time_step_s:.3g} s is over the stable limit "
+        f"(lowest {lowest_s:.3g} s), so "
+        + ("the run would" if sum(unstable) == 1 else "the runs would")
+        + " be unstable."
+        if failing
+        else (
+            f"{time_step_s:.3g} s is under the stable limit of {lowest_s:.3g} s (the lowest of all "
+            "shots)."
+        )
+    )
+    return _check("Time step", found, failing)
+
+
+def _edges_check(meshed: Sequence[MeshedRun], settings: Specfem2D) -> Check:
+    """The Edges check of `meshed` run by `settings` (runs_checks'): the settings' alone, no shot
+    named."""
+    if settings.absorbing_boundary == "none":
+        return Check(
+            name="Edges",
+            found=(
+                "Nothing absorbs waves at the sides and bottom, so they bounce back into the "
+                "records."
+            ),
+            verdict="warns",
+            shot_indices=(),
+        )
+    if settings.absorbing_boundary == "stacey":
+        return _check(
+            "Edges",
+            "Stacey's condition absorbs waves at the sides and bottom, with no extra layer.",
+            (),
+        )
+    count = settings.pml_element_count
+    if count < PML_ELEMENT_COUNT:
+        return Check(
+            name="Edges",
+            found=(
+                f"The C-PML layers are only {count} elements thick, and {PML_ELEMENT_COUNT} or "
+                "more are needed."
+            ),
+            verdict="fails",
+            shot_indices=(),
+        )
+    thicknesses_m = np.array([_pml_thickness_m(run.mesh) for run in meshed])
+    beside_m, below_m = thicknesses_m.min(axis=0)
+    return _check(
+        "Edges",
+        (
+            f"The C-PML layers are {count} elements thick ({PML_ELEMENT_COUNT} or more needed): "
+            f"at least {beside_m:.3g} m at the sides and {below_m:.3g} m at the bottom."
+        ),
+        (),
+    )
+
+
+def _check(name: str, found: str, failing: tuple[int, ...]) -> Check:
+    """The check `name` that found `found`: it fails in the shots `failing`, holds without one."""
+    return Check(
+        name=name, found=found, verdict="fails" if failing else "holds", shot_indices=failing
+    )
+
+
+def _failing_shots(meshed: Sequence[MeshedRun], fails: Sequence[bool]) -> tuple[int, ...]:
+    """The shots the runs of `meshed` that `fails` make, in order."""
+    return tuple(
+        sorted(
+            shot
+            for run, failed in zip(meshed, fails, strict=True)
+            if failed
+            for shot in run.shot_indices
+        )
+    )
+
+
+def _sample_cost_s(
+    mesh: Mesh, quality_factor: float | None, settings: Specfem2D, sampling_frequency_hz: float
 ) -> float:
-    """What the run of `mesh` costs on one core (s): run_cost_s of the steps it takes
-    (_run_steps)."""
-    step_count = _run_steps(mesh, wavelet, settings, sampling_frequency_hz, duration_s)[1]
-    return run_cost_s(mesh, step_count, quality_factor, settings)
+    """What a record's sample (at `sampling_frequency_hz`) of the run of `mesh` by `settings`
+    costs on one core (s): run_cost_s over its steps_per_sample. ValueError where the settings'
+    time step is above the mesh's stable one."""
+    return run_cost_s(
+        mesh, steps_per_sample(mesh, sampling_frequency_hz, settings), quality_factor, settings
+    )
 
 
 def _points_per_wavelength(mesh: Mesh, frequency_hz: float) -> float:
-    """The least points per S wavelength at `frequency_hz` of `mesh`'s elements (mesh_checks)."""
+    """The least points per S wavelength at `frequency_hz` of `mesh`'s elements (runs_checks)."""
     corners_m = mesh.node_positions_m[mesh.element_nodes]
     longest_m = np.linalg.norm(corners_m - np.roll(corners_m, -1, axis=1), axis=2).max(axis=1)
     shear_velocities_m_per_s = mesh.shear_velocities_m_per_s.min(axis=(1, 2))
@@ -306,13 +468,20 @@ def _pml_thickness_m(mesh: Mesh) -> tuple[float, float]:
 
 
 def _duration_text(duration_s: float) -> str:
-    """`duration_s` as a person reads a run's length: in s, min or h, two figures under ten and
-    whole past it."""
+    """`duration_s` as a person reads a making's length: in s under 90 s, min under 90 min, h
+    under 48 h, else days (_figures_text)."""
     value, unit = (
         (duration_s, "s")
         if duration_s < 90
         else (duration_s / 60, "min")
         if duration_s < 90 * 60
         else (duration_s / 3_600, "h")
+        if duration_s < 48 * 3_600
+        else (duration_s / 86_400, "days")
     )
-    return f"{value:.2g} {unit}" if value < 10 else f"{value:.0f} {unit}"
+    return f"{_figures_text(value)} {unit}"
+
+
+def _figures_text(value: float) -> str:
+    """`value` as the checks say it: two figures under ten, whole past it."""
+    return f"{value:#.2g}".rstrip(".") if value < 10 else f"{value:.0f}"

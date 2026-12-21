@@ -65,6 +65,7 @@ from sigpipe.algorithms.acquisition.shots import (
     trigger_errors_s,
 )
 from sigpipe.algorithms.acquisition.shots import shot_positions_m as drawn_shot_positions_m
+from sigpipe.algorithms.forward.waveform.fullwave.checks import check_shots, grid_check
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import write_msh
 from sigpipe.algorithms.forward.waveform.fullwave.runs import (
     check_par_file_entries,
@@ -74,11 +75,15 @@ from sigpipe.algorithms.forward.waveform.fullwave.shots import (
     full_wave_run_waves,
     full_wave_shots,
     shot_places,
-    time_shots,
 )
 from sigpipe.algorithms.forward.waveform.noises import SPIKE_STRENGTH, drawn_bad_traces
 from sigpipe.algorithms.forward.waveform.seeds import Draw, generator
-from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
+from sigpipe.algorithms.grounds.drawing.ground import drawn_ground, painted_ground
+from sigpipe.algorithms.grounds.drawing.picture import (
+    background_cells,
+    background_ground,
+    painted,
+)
 from sigpipe.algorithms.grounds.surface import coordinate_at_depth
 from sigpipe.figures.forward import plot_run_mesh
 from sigpipe.figures.style import save_figure
@@ -86,8 +91,9 @@ from sigpipe.io.profile_folder import write_profile
 from sigpipe.objects.acquisition.acquisition import LinearAcquisition, known_acquisition
 from sigpipe.objects.acquisition.profile import Profile, ProfileKind
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
+from sigpipe.objects.forward.checks import Check, LineCheck
 from sigpipe.objects.forward.mesh import MeshedRun
-from sigpipe.objects.forward.modeling import MakingTime, Specfem2D
+from sigpipe.objects.forward.modeling import Specfem2D
 from sigpipe.objects.forward.noises import Defect
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import AnyWavelet, FileWavelet
@@ -684,26 +690,39 @@ def model_line(
     )
 
 
-def time_line(
+def check_line(
     description: LineDescription,
     workers: int,
     on_progress: ProgressCallback | None = None,
     stop: threading.Event | None = None,
     *,
+    timed: bool = True,
     frame_count: int | None = None,
-) -> MakingTime:
-    """How long model_line takes to make the line `description` describes on the `workers` cores,
-    its runs' waves `frame_count` frames where given (shots.time_shots, on the runs model_line
-    makes): its runs meshed, then their making tried; `on_progress(done, total)` told over both.
-    `stop`, once set, stops it (sigpipe.running.tasks.Stopped). Called from a script, under its
-    guard as model_line. ValueError as model_line's for a line that lacks its receivers or a shot,
-    or that the physics refuses."""
+) -> LineCheck:
+    """The Check of the line `description` describes, made by model_line on the `workers` cores
+    (checks.check_shots, on the runs model_line makes): a drawing's grid checked first
+    (checks.grid_check), the runs neither meshed nor checked where it fails; its runs meshed and
+    checked, then, where `timed`, their making tried (their waves `frame_count` frames where
+    given); `on_progress(done, total)` told over both. `stop`, once set, stops it
+    (sigpipe.running.tasks.Stopped). Called from a script, under its guard as model_line.
+    ValueError as model_line's for a line that lacks its receivers or a shot, or that the physics
+    refuses."""
     missing = unplaced(description)
     if missing is not None:
         raise ValueError(missing)
-    ground = described_ground(description)
+    grid: tuple[Check, ...] = ()
+    if isinstance(description.ground, DrawingFile):
+        drawing = description.ground.read()
+        background = background_ground(drawing, description.ground.path.parent)
+        cells = painted(drawing, background_cells(drawing, background))
+        grid = (grid_check(drawing, cells),)
+        if grid[0].verdict == "fails":
+            return LineCheck(checks=grid, making_time=None)
+        ground: ModeledGround = painted_ground(drawing, background, cells)
+    else:
+        ground = described_ground(description)
     record = description.record
-    return time_shots(
+    line = check_shots(
         ground,
         *shot_places(ground, line_acquisitions(description, ground)),
         record.sampling_frequency_hz,
@@ -712,11 +731,13 @@ def time_line(
         description.quality_factor,
         description.specfem2d,
         quantity=record.quantity,
+        timed=timed,
         frame_count=frame_count,
         workers=workers,
         on_progress=on_progress,
         stop=stop,
     )
+    return line.replace(checks=(*grid, *line.checks))
 
 
 def shot_run_waves(

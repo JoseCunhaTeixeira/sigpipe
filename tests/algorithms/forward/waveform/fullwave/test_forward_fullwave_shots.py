@@ -15,13 +15,13 @@ from conftest import STUB_RING_VELOCITY_M_PER_S, STUB_RING_WIDTH_M
 from layered_grounds import ABRUPT_GROUNDS, layered, varying
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
-from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave import checks, runs, shots
 from sigpipe.algorithms.forward.waveform.fullwave.mesh import mesh_layout
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.objects.coordinate import POSITION_MARGIN_M, Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun, RunPlan
-from sigpipe.objects.forward.modeling import AbsorbingBoundary, MakingTime, SourceType, Specfem2D
+from sigpipe.objects.forward.modeling import AbsorbingBoundary, SourceType, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker, Wavelet
 from sigpipe.objects.grounds.drawing import (
@@ -35,7 +35,7 @@ from sigpipe.objects.grounds.drawing import (
 from sigpipe.objects.grounds.ground import AnyGround, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic, VelocityGrid, VelocitySection
 from sigpipe.objects.records.stream import MotionQuantity
-from sigpipe.running.tasks import ProgressCallback, Stopped
+from sigpipe.running.tasks import Stopped
 
 LAYER = layered(
     thicknesses_m=(5.0, 1_000.0),
@@ -53,8 +53,6 @@ WAVELET = BandWavelet(min_frequency_hz=10.0, max_frequency_hz=40.0)
 SAMPLING_FREQUENCY_HZ = 1_000.0
 QUALITY_FACTOR = 30.0
 RECEIVER_POSITIONS_M = np.arange(12) * 1.0
-# How near a making's whole time lies to its parts' sum (s): exact but for float's last digits.
-DURATION_MARGIN_S = 1e-9
 
 
 def _station_positions(run: runs.Run) -> np.ndarray:
@@ -816,7 +814,7 @@ def test_the_runs_meshed_on_several_cores_are_those_meshed_one_by_one() -> None:
         np.testing.assert_array_equal(alone.mesh.node_positions_m, pooled.mesh.node_positions_m)
         np.testing.assert_array_equal(alone.mesh.element_nodes, pooled.mesh.element_nodes)
         keys = [
-            shots._prepared(  # pyright: ignore[reportPrivateUsage]
+            shots.prepared_run(
                 plan, meshed.mesh, WAVELET, QUALITY_FACTOR, SAMPLING_FREQUENCY_HZ, 0.5,
                 PLANE_STRAIN, None,
             ).key
@@ -860,34 +858,6 @@ def test_a_shots_waves_take_the_cores_given(monkeypatch: pytest.MonkeyPatch) -> 
     assert asked == [6]
 
 
-def test_a_lines_making_time_holds_its_meshing(monkeypatch: pytest.MonkeyPatch) -> None:
-    def time_runs(
-        given: list[runs.Run],
-        workers: int = 1,
-        on_progress: ProgressCallback | None = None,
-        stop: threading.Event | None = None,  # noqa: ARG001
-    ) -> MakingTime:
-        assert on_progress is not None
-        on_progress(0, 1)
-        on_progress(1, 1)
-        return runs.making_time(workers, len(given), 0, [])
-
-    monkeypatch.setattr(shots, "time_runs", time_runs)
-    seen: list[tuple[int, int]] = []
-
-    making = shots.time_shots(
-        _fault(), [-2.0, 5.0, 13.0], [0.0] * 3, RECEIVER_POSITIONS_M,
-        np.zeros(len(RECEIVER_POSITIONS_M)), SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
-        PLANE_STRAIN, quantity="displacement", workers=2,
-        on_progress=lambda done, total: seen.append((done, total)),
-    )  # fmt: skip
-
-    assert (making.cores, making.run_count, making.kept_count) == (2, 3, 0)
-    assert making.preparing_s > 0.0
-    assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
-    assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
-
-
 def test_fewer_than_one_core_is_refused_before_any_meshing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -897,6 +867,7 @@ def test_fewer_than_one_core_is_refused_before_any_meshing(
         meshings.append(arguments)
 
     monkeypatch.setattr(shots, "meshed_runs", meshed_runs)
+    monkeypatch.setattr(checks, "meshed_runs", meshed_runs)
     line = (
         _flat(), [4.0], [0.0], RECEIVER_POSITIONS_M, np.zeros(len(RECEIVER_POSITIONS_M)),
         SAMPLING_FREQUENCY_HZ, 0.5, WAVELET, QUALITY_FACTOR,
@@ -906,7 +877,7 @@ def test_fewer_than_one_core_is_refused_before_any_meshing(
     with pytest.raises(ValueError, match=refused):
         shots.synthesize_shots(*line, [0.0], PLANE_STRAIN, quantity="displacement", workers=0)
     with pytest.raises(ValueError, match=refused):
-        shots.time_shots(*line, PLANE_STRAIN, quantity="displacement", workers=0)
+        checks.check_shots(*line, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
     assert not meshings
 
 

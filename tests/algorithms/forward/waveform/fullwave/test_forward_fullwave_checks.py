@@ -1,7 +1,9 @@
-"""A shot's mesh, the one its run meshes, and the checks shown under it (fullwave.checks): what
-each found, and whether it holds what the validation held."""
+"""A line's runs meshed and checked (fullwave.checks): what each check found, whether it holds,
+warns or fails and in which shots; what the making takes and how much faster the other meshing
+would run it; and a shot's mesh, the one its run meshes."""
 
 import re
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -11,16 +13,21 @@ from described_lines import BASE, changed
 from layered_grounds import layered
 from specfem2d_settings import AXISYMMETRIC, PLANE_STRAIN
 
+from sigpipe.algorithms.forward.waveform.fullwave import checks
 from sigpipe.algorithms.forward.waveform.fullwave.checks import (
     ELEMENT_STEP_COSTS_S,
-    LONG_LINE_S,
+    LONG_MAKING_S,
+    check_shots,
     grid_check,
-    line_cost_check,
-    mesh_checks,
+    making_time_check,
+    other_meshing_speedup,
     run_cost_s,
+    runs_checks,
     shot_mesh,
+    shots_text,
 )
-from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, mesh_files
+from sigpipe.algorithms.forward.waveform.fullwave.runs import Run, making_time, mesh_files
+from sigpipe.algorithms.forward.waveform.fullwave.shots import meshed_runs, shot_runs
 from sigpipe.algorithms.grounds.drawing.ground import drawn_ground
 from sigpipe.algorithms.grounds.drawing.interfaces import axes
 from sigpipe.algorithms.grounds.drawing.picture import (
@@ -39,9 +46,9 @@ from sigpipe.applications.line.modeling import (
     shot_positions_m,
 )
 from sigpipe.objects.coordinate import Coordinate
-from sigpipe.objects.forward.checks import Check
-from sigpipe.objects.forward.mesh import Mesh
-from sigpipe.objects.forward.modeling import Specfem2D
+from sigpipe.objects.forward.checks import Check, LineCheck
+from sigpipe.objects.forward.mesh import Mesh, MeshedRun
+from sigpipe.objects.forward.modeling import MakingRound, MakingTime, Specfem2D
 from sigpipe.objects.forward.wavelet import BandWavelet
 from sigpipe.objects.grounds.drawing import (
     Circle,
@@ -53,6 +60,7 @@ from sigpipe.objects.grounds.drawing import (
 )
 from sigpipe.objects.grounds.ground import GridFile, LateralChange, LineGround
 from sigpipe.objects.grounds.velocity_model import Elastic
+from sigpipe.running.tasks import ProgressCallback
 
 LAYER = layered(
     thicknesses_m=(2.0, 1_000.0),
@@ -76,7 +84,7 @@ LINE = changed(
     source__wavelet=WAVELET,
     seed=3,
 )
-NAMES = ["points per wavelength", "element shapes", "run cost", "absorbing layers"]
+NAMES = ["Mesh resolution", "Element shapes", "Time step", "Edges"]
 
 
 def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
@@ -93,30 +101,24 @@ def mesh_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> Mesh:
     )
 
 
-def checks_of(settings: Specfem2D) -> tuple[Check, Check, Check, Check]:
-    """The checks of LINE's shot 1 run by `settings`."""
-    return mesh_checks(mesh_of(settings), WAVELET, LINE.quality_factor, settings, 1_000.0, 0.5)
-
-
-def line_cost_of(
-    settings: Specfem2D, ground: ModeledGround = LAYER, duration_s: float = 0.5
-) -> Check:
-    """What LINE costs on `ground`, run by `settings` for records `duration_s` (s) long, from its
-    shot 1."""
-    return line_cost_check(
-        mesh_of(settings, ground),
+def runs_of(settings: Specfem2D, ground: ModeledGround = LAYER) -> list[MeshedRun]:
+    """LINE's runs on `ground`, meshed by `settings` as its making meshes them."""
+    plans, run_rows = shot_runs(
         ground,
         shot_positions_m(LINE),
         shot_depths_m(LINE),
-        receiver_positions_m(LINE.receivers),
-        receiver_depths_m(LINE.receivers),
-        WAVELET,
-        LINE.quality_factor,
+        np.asarray(receiver_positions_m(LINE.receivers)),
+        np.asarray(receiver_depths_m(LINE.receivers)),
         settings,
-        1_000.0,
-        duration_s,
-        1,
     )
+    return meshed_runs(plans, run_rows, WAVELET, settings)
+
+
+def checks_of(
+    settings: Specfem2D, meshed: list[MeshedRun] | None = None
+) -> tuple[Check, Check, Check, Check]:
+    """The checks of LINE's runs (`meshed`, else meshed by `settings`) run by `settings`."""
+    return runs_checks(runs_of(settings) if meshed is None else meshed, WAVELET, settings)
 
 
 def _lens_ground() -> DrawnGround:
@@ -161,6 +163,12 @@ def _lens_ground() -> DrawnGround:
     return drawn_ground(drawing, Path())
 
 
+@pytest.fixture(scope="module")
+def coarse_lens() -> list[MeshedRun]:
+    """LINE's runs on _lens_ground, a run a shot, meshed with 2 points per wavelength."""
+    return runs_of(PLANE_STRAIN.replace(points_per_wavelength=2.0), _lens_ground())
+
+
 @pytest.mark.parametrize("geometry", ["axisymmetric", "plane_strain"])
 def test_a_shots_mesh_is_the_one_its_run_meshes(
     specfem_runs: list[Run], geometry: Literal["axisymmetric", "plane_strain"]
@@ -203,89 +211,135 @@ def test_a_shots_mesh_is_the_one_its_run_meshes(
         assert files == {name: run.files[name] for name in files}
 
 
-def test_a_layered_drawings_mesh_holds_its_checks() -> None:
-    checks = checks_of(PLANE_STRAIN)
-    assert [check.name for check in checks] == NAMES
-    assert all(check.holds for check in checks), checks
-    points, drawing, cost, layers = (check.found for check in checks)
-    assert float(points.split()[0]) >= 5.0 and "(5 validated)" in points
-    assert drawing.startswith("No element is folded or skewed under 0.1.")
-    # The run's cost: its elements, its time step, its steps over the record, its time.
-    assert cost.endswith(" on one core.")
-    assert " elements. The time step is " in cost and "the mesh's stable time step is" in cost
-    assert "steps cover the run's " in cost and "the record's 0.5 s plus the wavelet's lead" in cost
-    assert "4 elements thick (4 validated)" in layers and "m at the bottom" in layers
+def test_a_layered_lines_runs_hold_their_checks() -> None:
+    found = checks_of(PLANE_STRAIN)
+    assert [check.name for check in found] == NAMES
+    assert all(check.verdict == "holds" and check.shot_indices == () for check in found), found
+    resolution, shapes, time_step, edges = (check.found for check in found)
+    assert re.fullmatch(
+        r"The worst element has [\d.]+ points per shear wavelength at the source's top frequency, "
+        rf"{WAVELET.highest_frequency_hz:.3g} Hz\. At least 5 are needed\.",
+        resolution,
+    ), resolution
+    assert re.fullmatch(
+        r"No element is folded or has a bad corner\. Corner quality \(0 is flat, 1 is square\): "
+        r"worst [\d.]+, median [\d.]+, minimum allowed 0\.1\.",
+        shapes,
+    ), shapes
+    assert time_step == (
+        "No time step is set, so each shot's step comes from its mesh and stays under that mesh's "
+        "stable limit."
+    )
+    assert re.fullmatch(
+        r"The C-PML layers are 4 elements thick \(4 or more needed\): at least [\d.]+ m at the "
+        r"sides and [\d.]+ m at the bottom\.",
+        edges,
+    ), edges
 
 
-def test_the_run_cost_counts_the_steps_its_run_takes(specfem_runs: list[Run]) -> None:
-    # A run lasts from the wavelet's onset to the taper's end past the record (run_duration): the
-    # cost counts the steps SPECFEM2D is asked for, not the record's alone.
-    model_line(LINE.replace(specfem2d=PLANE_STRAIN), workers=1)
-    assert len(specfem_runs) == 1  # the ground the same all along: one run for every shot
-    asked = re.search(r"^NSTEP\s*=\s*(\d+)$", specfem_runs[0].files["DATA/Par_file"].decode(), re.M)
-    assert asked is not None
-    _, _, cost, _ = checks_of(PLANE_STRAIN)
-    assert f"{int(asked.group(1)):_} steps cover the run's " in cost.found
+def test_a_check_names_the_shots_of_the_runs_it_fails_in(coarse_lens: list[MeshedRun]) -> None:
+    # A run a shot: each run's shots its own. Meshed with 2 points per wavelength, every run fails.
+    assert [run.shot_indices for run in coarse_lens] == [(0,), (1,), (2,)]
+    resolution = checks_of(PLANE_STRAIN, coarse_lens)[0]
+    assert resolution.verdict == "fails" and resolution.shot_indices == (0, 1, 2)
+    assert re.fullmatch(
+        r"In shots 1, 2 and 3, the worst element has only [\d.]+ points per shear wavelength, and "
+        r"5 are needed\.",
+        resolution.found,
+    ), resolution.found
+    # A time step above some runs' stable limits fails in theirs alone.
+    limits_s = [run.mesh.max_time_step_s for run in coarse_lens]
+    typed_s = (
+        (min(limits_s) + max(limits_s)) / 2
+        if max(limits_s) > min(limits_s) * 1.001
+        else 1.5 * min(limits_s)
+    )
+    failing = tuple(
+        shot
+        for run in coarse_lens
+        if run.mesh.max_time_step_s < typed_s
+        for shot in run.shot_indices
+    )
+    time_step = checks_of(PLANE_STRAIN.replace(time_step_s=typed_s), coarse_lens)[2]
+    assert time_step.verdict == "fails" and time_step.shot_indices == failing
+    assert time_step.found == (
+        f"In {shots_text(failing)}, the time step of {typed_s:.3g} s is over the stable limit "
+        f"(lowest {min(limits_s):.3g} s), so the run{' would' if len(failing) == 1 else 's would'} "
+        "be unstable."
+    )
+    # Under every run's limit, it holds.
+    under_s = 0.5 * min(limits_s)
+    held = checks_of(PLANE_STRAIN.replace(time_step_s=under_s), coarse_lens)[2]
+    assert held.verdict == "holds" and held.shot_indices == ()
+    assert held.found == (
+        f"{under_s:.3g} s is under the stable limit of {min(limits_s):.3g} s (the lowest of all "
+        "shots)."
+    )
+
+
+def test_shots_are_named_from_1_four_at_most() -> None:
+    assert shots_text([2]) == "shot 3"
+    assert shots_text([2, 6]) == "shots 3 and 7"
+    assert shots_text([2, 6, 11]) == "shots 3, 7 and 12"
+    assert shots_text([0, 1, 2, 3]) == "shots 1, 2, 3 and 4"
+    assert shots_text(range(12)) == "shots 1, 2, 3 and 9 more"
 
 
 def test_each_check_fails_where_its_setting_is_below_the_validated() -> None:
     for settings, failing in (
-        (PLANE_STRAIN.replace(points_per_wavelength=2.0), "points per wavelength"),
-        (PLANE_STRAIN.replace(pml_element_count=2), "absorbing layers"),
+        (PLANE_STRAIN.replace(points_per_wavelength=2.0), "Mesh resolution"),
+        (PLANE_STRAIN.replace(pml_element_count=2), "Edges"),
     ):
-        checks = checks_of(settings)
-        assert [check.name for check in checks if not check.holds] == [failing]
-    mesh = mesh_of(PLANE_STRAIN)
-    fast = PLANE_STRAIN.replace(time_step_s=2 * mesh.max_time_step_s)
-    checks = checks_of(fast)
-    assert [check.name for check in checks if not check.holds] == ["run cost"]
-    assert "above the mesh's stable time step" in checks[2].found
+        found = checks_of(settings)
+        assert [check.name for check in found if check.verdict != "holds"] == [failing]
+    meshed = runs_of(PLANE_STRAIN)
+    fast = PLANE_STRAIN.replace(time_step_s=2 * meshed[0].mesh.max_time_step_s)
+    found = checks_of(fast, meshed)
+    assert [check.name for check in found if check.verdict != "holds"] == ["Time step"]
+    assert found[2].verdict == "fails" and "is over the stable limit" in found[2].found
 
 
-def test_the_absorbing_check_says_how_the_edges_absorb() -> None:
-    for absorbing_boundary, said in (
-        ("c-pml", "C-PML 4 elements thick"),
-        (
-            "stacey",
-            "No layer. Stacey's condition acts on the domain's edges, at the model's sides.",
-        ),
-        ("none", "Free edges. Waves reflect off the domain's sides and bottom."),
-    ):
-        layers = checks_of(PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))[3]
-        assert layers.holds
-        assert layers.found.startswith(said)
+def test_the_edges_check_says_how_the_sides_and_bottom_absorb() -> None:
+    for absorbing_boundary, verdict, said in (
+        ("c-pml", "holds", "The C-PML layers are 4 elements thick (4 or more needed): at least "),
+        ("stacey", "holds", "Stacey's condition absorbs waves at the sides and bottom, with no extra layer."),
+        ("none", "warns", "Nothing absorbs waves at the sides and bottom, so they bounce back into the records."),
+    ):  # fmt: skip
+        edges = checks_of(PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary))[3]
+        assert edges.verdict == verdict and edges.shot_indices == ()
+        assert edges.found.startswith(said)
     # Only C-PML is a layer: its thickness is checked, a count asked of the others is not theirs.
-    assert not checks_of(PLANE_STRAIN.replace(pml_element_count=2))[3].holds
-    for absorbing_boundary in ("stacey", "none"):
-        layers = checks_of(
+    thin = checks_of(PLANE_STRAIN.replace(pml_element_count=2))[3]
+    assert thin.verdict == "fails"
+    assert thin.found == "The C-PML layers are only 2 elements thick, and 4 or more are needed."
+    for absorbing_boundary, verdict in (("stacey", "holds"), ("none", "warns")):
+        edges = checks_of(
             PLANE_STRAIN.replace(absorbing_boundary=absorbing_boundary, pml_element_count=2)
         )[3]
-        assert layers.holds and "thick" not in layers.found
+        assert edges.verdict == verdict and "thick" not in edges.found
 
 
-def test_the_element_shapes_check_says_the_problem_in_a_sentence() -> None:
-    mesh = mesh_of(PLANE_STRAIN)
+def test_the_element_shapes_check_says_the_problem_and_its_shots() -> None:
+    meshed = runs_of(PLANE_STRAIN)
+    mesh = meshed[0].mesh
     positions_m = mesh.node_positions_m.copy()
     nodes = mesh.element_nodes[len(mesh.element_nodes) // 2]
     center_m = positions_m[nodes].mean(axis=0)
     # past the corner across the element: a bow tie, its area under zero whatever its shape
     positions_m[nodes[0]] = 3 * center_m - 2 * positions_m[nodes[0]]
+    bowed = [meshed[0].replace(mesh=mesh.replace(node_positions_m=positions_m))]
 
-    drawing = mesh_checks(
-        mesh.replace(node_positions_m=positions_m),
-        WAVELET,
-        LINE.quality_factor,
-        PLANE_STRAIN,
-        1_000.0,
-        0.5,
-    )[1]
+    shapes = checks_of(PLANE_STRAIN, bowed)[1]
 
-    assert drawing.name == "element shapes" and not drawing.holds
-    count, _, sentences = drawing.found.partition(" elements are folded or degenerate")
-    assert 1 <= int(count) <= 4  # the elements sharing the moved node
-    # a sentence for each problem, the least quality once at the end
-    assert drawing.found.count("The least quality is ") == 1
-    assert len(sentences.split(". ")) <= 3 and drawing.found.rpartition(" ")[2].startswith("-")
+    # LINE's ground the same all along: one run makes its three shots.
+    assert shapes.verdict == "fails" and shapes.shot_indices == (0, 1, 2)
+    found = re.fullmatch(
+        r"In shots 1, 2 and 3, (\d+) elements? (is|are) folded( and \d+ elements? (has|have) a "
+        r"corner of quality under 0\.1)?\.",
+        shapes.found,
+    )
+    assert found is not None, shapes.found
+    assert 1 <= int(found.group(1)) <= 4  # the elements sharing the moved node
 
 
 def test_a_shots_mesh_is_meshed_as_its_settings_say() -> None:
@@ -328,44 +382,147 @@ def test_a_runs_cost_counts_its_c_pml_elements_and_its_attenuation_at_their_own_
     )
 
 
-def test_the_line_cost_counts_its_runs_meshed_both_ways() -> None:
-    # LINE's ground is one column: one run makes every shot. Its cost is told as the settings mesh
-    # it, then as the other meshing would.
-    duration = r"[\d.]+ (s|min|h)"
-    for meshing, first, other in (
-        ("free", "free-form", "in rows"),
-        ("rows", "in rows", "free-form"),
-    ):
-        check = line_cost_of(PLANE_STRAIN.replace(meshing=meshing))
-        assert check.name == "line cost" and check.holds
-        assert re.fullmatch(
-            rf"About {duration} on one core, meshed {first}\. The line takes 1 run as long as "
-            rf"this shot's\. Meshed {other}, about {duration}\.",
-            check.found,
-        ), check.found
-    # An axisymmetric run is meshed free-form alone.
-    check = line_cost_of(AXISYMMETRIC)
-    assert re.fullmatch(
-        rf"About {duration} on one core, meshed free-form\. The line takes 1 run as long as this "
-        r"shot's\.",
-        check.found,
-    ), check.found
+def making(
+    duration_s: float, run_count: int = 13, kept_count: int = 0, cores: int = 11
+) -> MakingTime:
+    """A making of `run_count` runs (`kept_count` kept) on `cores` lasting `duration_s` (s): its
+    meshing a tenth of it, its one round the rest."""
+    rounds = (
+        [MakingRound(processes=(1,) * cores, round_count=1, start_s=0.0, step_s=0.9 * duration_s, step_count=1)]
+        if run_count
+        else []
+    )  # fmt: skip
+    return making_time(
+        cores, run_count, kept_count, rounds, 0.1 * duration_s if run_count else duration_s
+    )
 
 
-def test_the_line_cost_fails_past_an_hour() -> None:
-    # A long record: its steps many more, the line runs for hours.
-    assert pytest.approx(3_600.0) == LONG_LINE_S
-    check = line_cost_of(PLANE_STRAIN, duration_s=300.0)
-    assert not check.holds and re.match(r"About [\d.]+ h on one core", check.found), check.found
+def test_the_time_to_make_warns_past_an_hour() -> None:
+    assert pytest.approx(3_600.0) == LONG_MAKING_S
+    short = making_time_check(making(1_800.0), None)
+    assert (short.name, short.verdict, short.shot_indices) == ("Time to make", "holds", ())
+    assert short.found == "About 30 min on 11 cores."
+    long = making_time_check(making(7_200.0), ("rows", 3.04))
+    assert long.verdict == "warns"
+    assert long.found == (
+        "About 2.0 h on 11 cores, more than 60 min. Meshed in rows, each run would be about 3.0 "
+        "times faster."
+    )
+    assert (
+        making_time_check(making(7_200.0), None).found
+        == "About 2.0 h on 11 cores, more than 60 min."
+    )
+    days = making_time_check(making(3.9 * 86_400.0, cores=1), None)
+    assert days.found == "About 3.9 days on one core, more than 60 min."
+    kept = making_time_check(making(600.0, run_count=3, kept_count=2), None)
+    assert kept.found == (
+        "About 10 min on 11 cores. 2 of 5 runs are already made, so the time covers only the rest."
+    )
+    nothing = making_time_check(making(3.0, run_count=0, kept_count=5), None)
+    assert (nothing.verdict, nothing.found) == (
+        "holds",
+        "Nothing to run: every shot is already made.",
+    )
 
 
-def test_the_line_cost_says_when_rows_cannot_mesh_a_ground() -> None:
-    # A drawn ground changes along the line: a run a shot, LINE's three. Its lens closes: free-form.
-    check = line_cost_of(PLANE_STRAIN, ground=_lens_ground())
-    assert check.found.endswith(
-        "meshed free-form. The line takes 3 runs as long as this shot's. It cannot be meshed in "
-        "rows."
-    ), check.found
+def test_the_other_meshing_is_told_where_it_runs_faster() -> None:
+    plans, _ = shot_runs(
+        LAYER,
+        shot_positions_m(LINE),
+        shot_depths_m(LINE),
+        np.asarray(receiver_positions_m(LINE.receivers)),
+        np.asarray(receiver_depths_m(LINE.receivers)),
+        PLANE_STRAIN,
+    )
+    told = {
+        meshing: other_meshing_speedup(
+            plans[0], mesh_of(PLANE_STRAIN.replace(meshing=meshing)), WAVELET, None,
+            PLANE_STRAIN.replace(meshing=meshing), 1_000.0,
+        )
+        for meshing in ("free", "rows")
+    }  # fmt: skip
+    # Told only of the faster one, the other meshing, more than 1.1 times faster.
+    assert told["free"] is None or told["rows"] is None
+    for meshing, speedup in told.items():
+        if speedup is not None:
+            assert speedup[0] != meshing and speedup[1] > 1.1
+    # Rows cannot mesh a lens's closed boundary; an axisymmetric run is meshed free-form alone.
+    lens = _lens_ground()
+    lens_plans, _ = shot_runs(
+        lens, shot_positions_m(LINE), shot_depths_m(LINE),
+        np.asarray(receiver_positions_m(LINE.receivers)), np.asarray(receiver_depths_m(LINE.receivers)),
+        PLANE_STRAIN,
+    )  # fmt: skip
+    assert (
+        other_meshing_speedup(
+            lens_plans[0], mesh_of(PLANE_STRAIN, lens), WAVELET, None, PLANE_STRAIN, 1_000.0
+        )
+        is None
+    )
+    assert (
+        other_meshing_speedup(plans[0], mesh_of(AXISYMMETRIC), WAVELET, None, AXISYMMETRIC, 1_000.0)
+        is None
+    )
+
+
+def test_a_lines_check_meshes_its_runs_checks_them_and_times_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tried: list[list[Run]] = []
+
+    def time_runs(
+        runs: list[Run],
+        workers: int = 1,
+        on_progress: ProgressCallback | None = None,
+        stop: threading.Event | None = None,  # noqa: ARG001
+    ) -> MakingTime:
+        tried.append(runs)
+        if on_progress is not None:
+            on_progress(0, 1)
+            on_progress(1, 1)
+        return making_time(workers, len(runs), 0, [])
+
+    monkeypatch.setattr(checks, "time_runs", time_runs)
+    seen: list[tuple[int, int]] = []
+    places = (
+        shot_positions_m(LINE), shot_depths_m(LINE), np.asarray(receiver_positions_m(LINE.receivers)),
+        np.asarray(receiver_depths_m(LINE.receivers)), 1_000.0, 0.5, WAVELET, None,
+    )  # fmt: skip
+    lens = _lens_ground()
+
+    line = check_shots(
+        lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=2,
+        on_progress=lambda done, total: seen.append((done, total)),
+    )  # fmt: skip
+
+    assert [check.name for check in line.checks] == [*NAMES, "Time to make"]
+    assert line.making_time is not None and line.making_time.run_count == 3
+    assert line.making_time.preparing_s > 0.0
+    assert len(tried) == 1 and len(tried[0]) == 3
+    assert seen == [(0, 5), (1, 5), (2, 5), (3, 5), (3, 4), (4, 4)]
+
+    # Untimed: meshed and checked, nothing tried.
+    seen.clear()
+    untimed = check_shots(
+        lens, *places, PLANE_STRAIN, quantity="displacement", timed=False, workers=2,
+        on_progress=lambda done, total: seen.append((done, total)),
+    )  # fmt: skip
+    assert untimed == LineCheck(checks=line.checks[:4], making_time=None)
+    assert len(tried) == 1 and seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
+
+    # A time step over a run's stable limit: the runs could not be made, the making not tried.
+    limit_s = min(run.mesh.max_time_step_s for run in runs_of(PLANE_STRAIN, lens))
+    unstable = check_shots(
+        lens, *places, PLANE_STRAIN.replace(time_step_s=2 * limit_s), quantity="displacement",
+        timed=True, workers=1,
+    )  # fmt: skip
+    assert unstable.making_time is None and len(tried) == 1
+    time_step = unstable.checks[2]
+    assert (time_step.name, time_step.verdict) == ("Time step", "fails")
+    # the same meshes: the other checks as they were
+    assert unstable.checks[:2] + unstable.checks[3:] == line.checks[:2] + line.checks[3:4]
+    with pytest.raises(ValueError, match=re.escape("workers must be at least 1. Got 0.")):
+        check_shots(lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
 
 
 def test_the_grid_check_counts_empty_cells(tmp_path: Path) -> None:
@@ -376,14 +533,27 @@ def test_the_grid_check_counts_empty_cells(tmp_path: Path) -> None:
     ground_grid(sunken, axes(drawing)[0], 0.25, 5.0).save(tmp_path / "under.hdf5")
     under = background_cells(drawing, background_ground(drawing, tmp_path))
     empty = grid_check(drawing, painted(drawing, under))
-    assert empty.name == "grid" and not empty.holds
-    assert empty.found.startswith("168 cells hold no ground")
+    assert (empty.name, empty.verdict, empty.shot_indices) == ("Ground", "fails", ())
+    assert empty.found == (
+        "168 grid cells have no ground (x 0 to 10 m, depth 0 to 1.75 m). Cover them with a shape. "
+        "The meshes are checked once this is fixed."
+    )
     rock = Elastic(shear_velocity_m_per_s=450.0, compressional_velocity_m_per_s=900.0,
                    density_kg_per_m3=2_000.0)  # fmt: skip
     full = drawing.replace(background=None, layers=(Layer(name="rock", material=rock),))
-    assert grid_check(full, painted(full, None)).holds
+    whole = grid_check(full, painted(full, None))
+    assert (whole.verdict, whole.found) == ("holds", "The drawing has no gaps under the surface.")
 
 
-def test_a_check_is_a_name_what_it_found_and_whether_it_holds() -> None:
-    check = Check(name="grid", found="Every cell under the surface has ground.", holds=True)
-    assert check.model_dump() == {"name": "grid", "found": check.found, "holds": True}
+def test_a_check_is_a_name_what_it_found_its_verdict_and_its_shots() -> None:
+    check = Check(name="Mesh resolution", found="In shot 3, …", verdict="fails", shot_indices=(2,))
+    assert check.model_dump() == {
+        "name": "Mesh resolution",
+        "found": "In shot 3, …",
+        "verdict": "fails",
+        "shot_indices": (2,),
+    }
+    assert LineCheck(checks=(check,), making_time=None).model_dump() == {
+        "checks": (check.model_dump(),),
+        "making_time": None,
+    }

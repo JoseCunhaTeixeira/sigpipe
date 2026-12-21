@@ -97,11 +97,12 @@ It is made into a profile by three calls, as PAC's Modeling page makes its lines
 ```python
 from pathlib import Path
 
-from sigpipe.applications.line.modeling import model_line, read_description, time_line, write_line
+from sigpipe.applications.line.modeling import check_line, model_line, read_description, write_line
 
 if __name__ == "__main__":  # the meshing's worker processes need this guard
     description = read_description(Path("line.yaml"))  # the files it names read beside it
-    print(f"{time_line(description, workers=4).duration_s:.0f} s")  # how long it takes on 4 cores
+    for check in check_line(description, workers=4).checks:  # its meshes, and its time on 4 cores
+        print(f"{check.name} {check.verdict}: {check.found}")
     line = model_line(description, workers=4)  # each shot SPECFEM2D's, on 4 cores
     write_line(line, Path("lines/my_line"))  # a new or empty folder
 ```
@@ -122,10 +123,14 @@ read relaxation rates it sets at the corners alone, unset where an edge comes fi
 meshes too), a NaN among them stopping the run at its start. A split run that stops at its start (a
 build without the fix) is run again, then on one core, warned. A split run's records and waves are
 one process's but for float32's rounding, summed in another order (within 1e-5 of their peak; its
-waves' velocity within 4e-4, which shows the time steps' rounding more). `time_line` says how long
-`model_line` takes on the cores given, before making it: it meshes the shots, then tries each
-round's layout for a few hundred steps, reading SPECFEM2D's own clock, and leaves out the runs kept
-(`MakingTime`: the meshing's time, each round's, and the whole).
+waves' velocity within 4e-4, which shows the time steps' rounding more). `check_line` checks a
+line before `model_line` makes it (a `LineCheck`): a drawing's grid first (every cell under its
+surface holds ground; where one does not, nothing more), then every run meshed as `model_line`
+meshes it, its resolution, its elements' shapes, its time step and its edges checked, each check
+holding, warning or failing and naming the shots of the runs it fails in; then, where `timed`, how
+long `model_line` takes on the cores given: each round's layout tried for a few hundred steps,
+reading SPECFEM2D's own clock, the runs kept left out (`MakingTime`: the meshing's time, each
+round's, and the whole), warning past an hour (`LONG_MAKING_S`).
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another
@@ -253,13 +258,10 @@ updates memory variables of its own too; elastic (no quality factor, SPECFEM2D's
 seven of the library's lines (their first runs, each alone at two lengths, its fixed cost a few
 seconds at most; three standard linear solids), with their Q, elastic and with Stacey's edges,
 these costs give each plane-strain run within 3.5 %, where one cost of 3 µs an element was 29 %
-under to 6 % over; axisymmetric runs take 5 to 12 % more. The line's cost
-(`checks.line_cost_check`) is its runs (one a depth for an axisymmetric one, or under C-PML a
-ground along the whole line that is one column all along; one a shot otherwise, and under free
-edges, spun about a drawing's shots, one for the shots as far from its model's far end) each as
-long as the checked shot's, meshed as the settings say, and in plane strain beside what it would
-be meshed the other way, or why that way does not mesh the ground; it fails past an hour
-(`LONG_LINE_S`).
+under to 6 % over; axisymmetric runs take 5 to 12 % more. Where a line's making warns, its first
+run is meshed the other way too (in plane strain; `checks.other_meshing_speedup`): what a record's
+sample costs each mesh says how many times faster that meshing would make each run, told where it
+is 1.1 times faster at least, not where it cannot mesh the ground.
 
 ## A shot's waves
 

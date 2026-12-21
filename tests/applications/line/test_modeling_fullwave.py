@@ -4,6 +4,7 @@ line's making and a shot's run alone; the stub standing for SPECFEM2D's seismogr
 (conftest's specfem_runs) and, by SPECFEM2D itself (slow), the same line from its cache and run
 again, a small elastic line imaging its column's mode 0, and its waves leaving their shot."""
 
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -19,8 +20,10 @@ from specfem2d_settings import AXISYMMETRIC
 
 from sigpipe.algorithms.dispersion.imaging.phase_shift import dispersion_phase_shift
 from sigpipe.algorithms.forward.dispersion.seismic import mode_velocities
-from sigpipe.algorithms.forward.waveform.fullwave import runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave import checks, runs, shots
 from sigpipe.algorithms.forward.waveform.fullwave.wavefields import shot_waves
+from sigpipe.algorithms.grounds.drawing.interfaces import axes
+from sigpipe.algorithms.grounds.sections.velocity import ground_grid
 from sigpipe.applications.line.modeling import (
     ChangingGround,
     ColumnGround,
@@ -31,18 +34,22 @@ from sigpipe.applications.line.modeling import (
     Recording,
     Shots,
     ShotSource,
+    check_line,
     model_line,
     read_line_files,
     shot_run_waves,
     shot_times_s,
-    time_line,
     write_line,
 )
 from sigpipe.objects.acquisition.acquisition import known_acquisition
+from sigpipe.objects.coordinate import Coordinate
 from sigpipe.objects.forward.mesh import MeshedRun
 from sigpipe.objects.forward.modeling import MakingTime, Specfem2D
 from sigpipe.objects.forward.wavefield import Wavefield
 from sigpipe.objects.forward.wavelet import BandWavelet, Ricker
+from sigpipe.objects.grounds.drawing import Drawing, DrawingFile, Layer
+from sigpipe.objects.grounds.ground import GridFile
+from sigpipe.objects.grounds.velocity_model import Elastic
 from sigpipe.running.tasks import ProgressCallback, Stopped, threaded
 
 stubbed = pytest.mark.usefixtures("specfem_runs")
@@ -236,7 +243,7 @@ def test_a_line_without_receivers_or_shots_is_not_made(changes: dict[str, Any], 
         model_line(changed(FIVE, **changes), workers=1)
 
 
-def test_a_line_is_timed_on_the_runs_model_line_makes(
+def test_a_line_is_checked_and_timed_on_the_runs_model_line_makes(
     specfem_runs: list[runs.Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     timed: list[runs.Run] = []
@@ -250,15 +257,80 @@ def test_a_line_is_timed_on_the_runs_model_line_makes(
         timed.extend(given)
         return runs.making_time(workers, len(given), 0, [])
 
-    monkeypatch.setattr(shots, "time_runs", time_runs)
+    monkeypatch.setattr(checks, "time_runs", time_runs)
 
-    making = time_line(FIVE, 2, frame_count=4)
+    line = check_line(FIVE, 2, frame_count=4)
     model_line(FIVE, 2, frame_count=4, on_waves=lambda _run, _waves: None)
 
     assert [run.key for run in timed] == [run.key for run in specfem_runs]
-    assert (making.cores, making.run_count) == (2, 5)
+    assert [check.name for check in line.checks] == [
+        "Mesh resolution", "Element shapes", "Time step", "Edges", "Time to make",
+    ]  # fmt: skip
+    making = line.making_time
+    assert making is not None and (making.cores, making.run_count) == (2, 5)
     assert making.preparing_s > 0.0
     assert abs(making.duration_s - making.preparing_s) < DURATION_MARGIN_S
+
+
+def test_a_line_checked_untimed_is_meshed_and_checked_its_making_never_tried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def time_runs(*_: object) -> MakingTime:
+        raise AssertionError("tried")
+
+    monkeypatch.setattr(checks, "time_runs", time_runs)
+
+    line = check_line(FIVE, 1, timed=False)
+
+    assert line.making_time is None
+    assert [check.name for check in line.checks] == [
+        "Mesh resolution",
+        "Element shapes",
+        "Time step",
+        "Edges",
+    ]
+
+
+def test_a_drawing_with_cells_of_no_ground_is_checked_by_its_grid_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A background whose ground lies 2 m under the drawing's top leaves the cells above it empty:
+    # its Ground check fails, and nothing is meshed.
+    def meshed_runs(*_: object) -> None:
+        raise AssertionError("meshed")
+
+    monkeypatch.setattr(checks, "meshed_runs", meshed_runs)
+    drawing = Drawing(span_m=(-20.0, 40.0), depth_m=20.0, cell_m=(0.5, 0.25),
+                      background=GridFile(path=Path("under.hdf5")))  # fmt: skip
+    sunken = SOFT.replace(position=Coordinate(x_m=0.0, y_m=0.0, z_m=-2.0))
+    ground_grid(sunken, axes(drawing)[0], 0.25, 20.0).save(tmp_path / "under.hdf5")
+    drawing.save(tmp_path / "drawing.json")
+
+    line = check_line(changed(FIVE, ground=DrawingFile(path=tmp_path / "drawing.json")), 1)
+
+    assert line.making_time is None
+    assert [(check.name, check.verdict) for check in line.checks] == [("Ground", "fails")]
+    assert re.fullmatch(
+        r"\d+ grid cells have no ground \(x -20 to 40 m, depth 0 to 1\.75 m\)\. Cover them with a "
+        r"shape\. The meshes are checked once this is fixed\.",
+        line.checks[0].found,
+    ), line.checks[0].found
+    # Covered: the drawing's Ground holds, first among its checks.
+    rock = Elastic(shear_velocity_m_per_s=300.0, compressional_velocity_m_per_s=600.0,
+                   density_kg_per_m3=1_900.0)  # fmt: skip
+    drawing.replace(background=None, layers=(Layer(name="rock", material=rock),)).save(
+        tmp_path / "drawing.json"
+    )
+    monkeypatch.undo()
+    one_shot = changed(
+        FIVE, ground=DrawingFile(path=tmp_path / "drawing.json"), shots__every=None,
+        shots__positions_m=(2.0,),
+    )  # fmt: skip
+    whole = check_line(one_shot, 1, timed=False)
+    assert [check.name for check in whole.checks] == [
+        "Ground", "Mesh resolution", "Element shapes", "Time step", "Edges",
+    ]  # fmt: skip
+    assert whole.checks[0].verdict == "holds"
 
 
 @pytest.mark.parametrize(
@@ -268,11 +340,11 @@ def test_a_line_is_timed_on_the_runs_model_line_makes(
         pytest.param({"shots": Shots(positions_m=())}, "Place a shot first", id="no shot"),
     ],
 )
-def test_a_line_without_receivers_or_shots_is_refused_its_time_as_its_making(
+def test_a_line_without_receivers_or_shots_is_refused_its_check_as_its_making(
     changes: dict[str, Any], said: str
 ) -> None:
     with pytest.raises(ValueError, match=said):
-        time_line(changed(FIVE, **changes), 1)
+        check_line(changed(FIVE, **changes), 1)
 
 
 def test_a_stop_set_midway_stops_the_line_before_its_last_runs(

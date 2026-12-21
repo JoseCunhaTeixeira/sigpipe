@@ -297,10 +297,11 @@ def test_an_empty_cell_is_refused_by_the_grid(tmp_path: Path) -> None:
     cells = painted(drawing, background_cells(drawing, background_ground(drawing, tmp_path)))
     assert np.isnan(cells[0][:, -elevations_m < 2.0]).all()
     with pytest.raises(
-        ValueError, match=r"168 cells hold no ground \(x 0 to 10 m, depth 0 to 1\.75"
+        ValueError,
+        match=r"^168 grid cells have no ground \(x 0 to 10 m, depth 0 to 1\.75 m\)\. Cover them with a shape\.$",
     ):
         cells_grid(drawing, cells)
-    with pytest.raises(ValueError, match="hold no ground"):
+    with pytest.raises(ValueError, match="have no ground"):
         drawn_ground(drawing, tmp_path)
 
 
@@ -545,7 +546,7 @@ def test_a_water_table_of_1_in_4_is_drawn() -> None:
     assert MAX_WATER_TABLE_SLOPE_RATIO == 0.25
 
 
-WAITING = r"Soils take their velocities from the water table\. Draw one \({}\)\."
+WAITING = r"The drawing has no water table, but soils \({}\) get their velocities from it\. Draw a water table\."
 
 
 def test_each_cell_is_held_by_what_holds_its_centre() -> None:
@@ -573,7 +574,7 @@ def test_soils_without_a_water_table_hold_no_velocities_until_it_is_drawn(tmp_pa
     cells = painted(drawing, None)
     assert np.isnan(cells[:, :, sand]).all()
     np.testing.assert_array_equal(cells[0][:, ~sand], 450.0)
-    said = WAITING.format("sand is a soil")
+    said = WAITING.format("sand")
     assert water_table_needed(drawing) == empty_cells(drawing, cells)
     assert re.fullmatch(said, empty_cells(drawing, cells) or "")
     with pytest.raises(ValueError, match=said):
@@ -583,7 +584,7 @@ def test_soils_without_a_water_table_hold_no_velocities_until_it_is_drawn(tmp_pa
     assert water_table_needed(SAND_ON_ROCK) is None and water_table_needed(SECTION) is None
     lens = Circle(name="lens", center_m=(5.0, 0.0), radius_m=1.0, material=SAND)
     both = drawing.replace(shapes=(lens,))
-    assert re.fullmatch(WAITING.format("sand, lens are soils"), water_table_needed(both) or "")
+    assert re.fullmatch(WAITING.format("sand, lens"), water_table_needed(both) or "")
 
 
 def test_a_soil_shape_over_the_background_waits_for_the_water_table(tmp_path: Path) -> None:
@@ -602,7 +603,7 @@ def test_a_soil_shape_over_the_background_waits_for_the_water_table(tmp_path: Pa
     inside = holds_points(lens, drawing, x_m.ravel(), depths_m.ravel()).reshape(x_m.shape)
     assert inside.any() and np.isnan(cells[:, inside]).all()
     np.testing.assert_array_equal(cells[:, ~inside], under[:, ~inside])
-    assert re.fullmatch(WAITING.format("lens is a soil"), empty_cells(drawing, cells) or "")
+    assert re.fullmatch(WAITING.format("lens"), empty_cells(drawing, cells) or "")
     drawing = SANDY.replace(water_table=WaterTable(points_m=((0.0, 1.0), (4.0, 2.0))))
     check_water_table(drawing)
     assert not np.isnan(painted(drawing, None)).any()

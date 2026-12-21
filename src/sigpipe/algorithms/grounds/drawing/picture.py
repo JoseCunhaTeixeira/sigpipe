@@ -158,9 +158,9 @@ def empty_cells(drawing: Drawing, cells: np.ndarray) -> str | None:
     across, down = np.nonzero(empty)
     empty_positions_m, empty_depths_m = positions_m[across], -elevations_m[down]
     return (
-        f"{int(empty.sum()):_} cells hold no ground (x {empty_positions_m.min():g} to "
+        f"{int(empty.sum())} grid cells have no ground (x {empty_positions_m.min():g} to "
         f"{empty_positions_m.max():g} m, depth {empty_depths_m.min():g} to "
-        f"{empty_depths_m.max():g} m). The background has none there. Cover them with a shape."
+        f"{empty_depths_m.max():g} m). Cover them with a shape."
     )
 
 

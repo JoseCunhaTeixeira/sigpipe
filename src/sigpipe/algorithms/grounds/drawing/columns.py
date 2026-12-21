@@ -126,8 +126,8 @@ def water_table_needed(drawing: Drawing) -> str | None:
     if drawing.water_table is not None or not soils:
         return None
     return (
-        f"Soils take their velocities from the water table. Draw one ({', '.join(soils)} "
-        f"{'is a soil' if len(soils) == 1 else 'are soils'})."
+        f"The drawing has no water table, but soils ({', '.join(soils)}) get their velocities "
+        "from it. Draw a water table."
     )
 
 

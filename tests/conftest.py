@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from synthetic import write_profiles
 
-from sigpipe.algorithms.forward.waveform.fullwave import programs, runs, shots
+from sigpipe.algorithms.forward.waveform.fullwave import checks, programs, runs, shots
 from sigpipe.algorithms.inversion.dispersion.petro.catalog import (
     CARD_FILE,
     bundled_silex_model_folder,
@@ -175,7 +175,7 @@ def specfem_runs(monkeypatch: pytest.MonkeyPatch) -> list[runs.Run]:
         return seismograms
 
     monkeypatch.setattr(shots, "simulate", simulate)
-    monkeypatch.setattr(shots, "time_runs", stub_time_runs)
+    monkeypatch.setattr(checks, "time_runs", stub_time_runs)
     return asked
 
 
