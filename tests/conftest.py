@@ -188,4 +188,4 @@ def stub_time_runs(
     """The modeling of `given` on `workers` cores as the stub tries it: no trial, no time."""
     if on_progress is not None:
         on_progress(0, 0)
-    return runs.modeling_time(workers, len({run.key for run in given}), 0, [])
+    return runs.modeling_time(workers, len({run.key for run in given}), 0, [], mpi=False)

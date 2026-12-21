@@ -398,8 +398,9 @@ def modeling(
         else []
     )  # fmt: skip
     return modeling_time(
-        cores, run_count, kept_count, rounds, 0.1 * duration_s if run_count else duration_s
-    )
+        cores, run_count, kept_count, rounds, 0.1 * duration_s if run_count else duration_s,
+        mpi=False,
+    )  # fmt: skip
 
 
 def test_the_time_to_model_warns_past_an_hour() -> None:
@@ -424,6 +425,46 @@ def test_the_time_to_model_warns_past_an_hour() -> None:
         "holds",
         "Nothing to run: every shot is already modeled.",
     )
+
+
+def test_the_time_to_model_says_how_its_runs_share_the_cores_and_how_long_meshing_took() -> None:
+    def tried(processes: tuple[int, ...], round_count: int = 1) -> ModelingRound:
+        return ModelingRound(
+            processes=processes, round_count=round_count, start_s=1.0, step_s=0.1, step_count=100
+        )
+
+    # 97 runs on 11 cores: 88 a core each, 11 at a time, then the last 9 split over the cores.
+    split = modeling_time(
+        11, 97, 0, [tried((1,) * 11, 8), tried((2, 2, *(1,) * 7))], 60.0, mpi=True
+    )
+    assert modeling_time_check(split, None).details == (
+        "11 runs at a time, one core each, then the last 9 runs split over the 11 cores. "
+        "Meshing took 60 s."
+    )
+    # Without Open MPI, one core a run, whatever its rounds.
+    serial = modeling_time(4, 6, 3, [tried((1,) * 4), tried((1, 1))], 2.0, mpi=False)
+    assert modeling_time_check(serial, None).details == (
+        "One core per run, because Open MPI is missing and a run cannot be split. "
+        "Meshing took 2.0 s."
+    )
+    # A round of its own: fewer runs than cores split over them, or one core each.
+    fewer = modeling_time(11, 6, 0, [tried((2, 2, 2, 2, 2, 1))], 1.0, mpi=True)
+    assert modeling_time_check(fewer, None).details == (
+        "6 runs split over the 11 cores. Meshing took 1.0 s."
+    )
+    alone = modeling_time(1, 2, 0, [tried((1,), 2)], 1.0, mpi=True)
+    assert modeling_time_check(alone, None).details == (
+        "1 run at a time, one core each. Meshing took 1.0 s."
+    )
+    once = modeling_time(4, 3, 0, [tried((1, 1, 1))], 1.0, mpi=True)
+    assert modeling_time_check(once, None).details == (
+        "3 runs at a time, one core each. Meshing took 1.0 s."
+    )
+    # Every run modeled already: its meshing alone.
+    kept = modeling_time(2, 0, 5, [], 3.0, mpi=False)
+    assert modeling_time_check(kept, None).details == "Meshing took 3.0 s."
+    # The other checks say all in what they found.
+    assert all(check.details is None for check in checks_of(PLANE_STRAIN))
 
 
 def test_the_other_meshing_is_told_where_it_runs_faster() -> None:
@@ -482,7 +523,7 @@ def test_a_profiles_check_meshes_its_runs_checks_them_and_times_them(
         if on_progress is not None:
             on_progress(0, 1)
             on_progress(1, 1)
-        return modeling_time(workers, len(runs), 0, [])
+        return modeling_time(workers, len(runs), 0, [], mpi=False)
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
     seen: list[tuple[int, int]] = []
@@ -513,17 +554,22 @@ def test_a_profiles_check_meshes_its_runs_checks_them_and_times_them(
     assert untimed == ProfileCheck(checks=profile.checks[:4], modeling_time=None)
     assert len(tried) == 1 and seen == [(0, 3), (1, 3), (2, 3), (3, 3)]
 
-    # A time step over a run's stable limit: the runs could not be modeled, the modeling not tried.
+    # A time step over a run's stable limit: the runs could not be modeled, the modeling not tried,
+    # the Time to model saying so.
     limit_s = min(run.mesh.max_time_step_s for run in runs_of(PLANE_STRAIN, lens))
     unstable = check_shots(
         lens, *places, PLANE_STRAIN.replace(time_step_s=2 * limit_s), quantity="displacement",
         timed=True, workers=1,
     )  # fmt: skip
     assert unstable.modeling_time is None and len(tried) == 1
-    time_step = unstable.checks[2]
+    time_step, untried = unstable.checks[2], unstable.checks[4]
     assert (time_step.name, time_step.verdict) == ("Time step", "fails")
+    assert untried == Check(
+        name="Time to model", found="Not measured: unstable runs are not tried.", details=None,
+        verdict="warns", shot_indices=(),
+    )  # fmt: skip
     # the same meshes: the other checks as they were
-    assert unstable.checks[:2] + unstable.checks[3:] == profile.checks[:2] + profile.checks[3:4]
+    assert unstable.checks[:2] + unstable.checks[3:4] == profile.checks[:2] + profile.checks[3:4]
     with pytest.raises(ValueError, match=re.escape("workers must be at least 1. Got 0.")):
         check_shots(lens, *places, PLANE_STRAIN, quantity="displacement", timed=True, workers=0)
 
@@ -553,9 +599,13 @@ def test_a_check_is_a_name_what_it_found_its_verdict_and_its_shots() -> None:
     assert check.model_dump() == {
         "name": "Mesh resolution",
         "found": "In shot 3, …",
+        "details": None,
         "verdict": "fails",
         "shot_indices": (2,),
     }
+    timed = Check(name="Time to model", found="About 2.0 h on 4 cores.",
+                  details="Meshing took 3.0 s.", verdict="warns", shot_indices=())  # fmt: skip
+    assert timed.model_dump()["details"] == "Meshing took 3.0 s."
     assert ProfileCheck(checks=(check,), modeling_time=None).model_dump() == {
         "checks": (check.model_dump(),),
         "modeling_time": None,

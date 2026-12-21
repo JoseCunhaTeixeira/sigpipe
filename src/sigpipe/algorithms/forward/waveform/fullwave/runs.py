@@ -778,7 +778,13 @@ def time_runs(
         )
         if on_progress is not None:
             on_progress(len(rounds), len(layouts))
-    return modeling_time(workers, len(missing_runs), len(unique_runs) - len(missing_runs), rounds)
+    return modeling_time(
+        workers,
+        len(missing_runs),
+        len(unique_runs) - len(missing_runs),
+        rounds,
+        mpi=programs.mpi,
+    )
 
 
 def modeling_time(
@@ -787,12 +793,15 @@ def modeling_time(
     kept_count: int,
     rounds: Sequence[ModelingRound],
     preparing_s: float = 0.0,
+    *,
+    mpi: bool,
 ) -> ModelingTime:
-    """The modeling of `run_count` runs (`kept_count` more read from the cache) on `cores`, its
-    `rounds` as tried after `preparing_s` preparing them: the preparing, then each round's runs,
-    their start and their steps, round after round."""
+    """The modeling of `run_count` runs (`kept_count` more read from the cache) on `cores`, with
+    Open MPI or without (`mpi`), its `rounds` as tried after `preparing_s` preparing them: the
+    preparing, then each round's runs, their start and their steps, round after round."""
     return ModelingTime(
         cores=cores,
+        mpi=mpi,
         run_count=run_count,
         kept_count=kept_count,
         preparing_s=preparing_s,

@@ -135,7 +135,10 @@ under its surface holds ground; where one does not, nothing more), then every ru
 checked, each check holding, warning or failing and naming the shots of the runs it fails in; then,
 where `timed`, how long `model_profile` takes on the cores given: each round's layout tried for a
 few hundred steps, reading SPECFEM2D's own clock, the runs kept left out (`ModelingTime`: the
-meshing's time, each round's, and the whole), warning past an hour (`LONG_MODELING_S`).
+meshing's time, each round's, the whole, and whether Open MPI split its runs), warning past an hour
+(`LONG_MODELING_S`), how its runs share the cores and how long their meshing took said in the
+check's `details`; where the time step fails, the runs would be unstable: not tried, the time not
+measured.
 
 A run's key is the digest of every file it reads. A run kept is read, not run again, by a build of
 its release and commit on its device (cpu or gpu): a rebuild of a release keeps its runs; another

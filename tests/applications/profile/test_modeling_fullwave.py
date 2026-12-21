@@ -258,7 +258,7 @@ def test_a_profile_is_checked_and_timed_on_the_runs_of_model_profile(
         stop: threading.Event | None = None,  # noqa: ARG001
     ) -> ModelingTime:
         timed.extend(given)
-        return runs.modeling_time(workers, len(given), 0, [])
+        return runs.modeling_time(workers, len(given), 0, [], mpi=False)
 
     monkeypatch.setattr(checks, "time_runs", time_runs)
 

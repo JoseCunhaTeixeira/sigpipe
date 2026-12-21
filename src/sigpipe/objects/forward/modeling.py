@@ -224,13 +224,15 @@ class ModelingRound(Model):
 
 
 class ModelingTime(Model):
-    """How long a profile's modeling takes on its `cores` (runs.time_runs, checks.check_shots): its
-    runs to model (`run_count`) and read from the cache (`kept_count`), the time meshing them and
-    writing their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole
-    (`duration_s`: the preparing, then each round's runs, their start and steps, round after
-    round; runs.modeling_time's)."""
+    """How long a profile's modeling takes on its `cores` (runs.time_runs, checks.check_shots), with
+    Open MPI or without (`mpi`: SPECFEM2D's build has it, a run split over cores): its runs to
+    model (`run_count`) and read from the cache (`kept_count`), the time meshing them and writing
+    their files takes (`preparing_s`), its rounds as tried (`rounds`) and the whole (`duration_s`:
+    the preparing, then each round's runs, their start and steps, round after round;
+    runs.modeling_time's)."""
 
     cores: int = Field(ge=1)
+    mpi: bool
     run_count: int = Field(ge=0)
     kept_count: int = Field(ge=0)
     preparing_s: NonNegative

@@ -58,6 +58,14 @@ ELEMENT_STEP_COSTS_S: dict[Literal["elastic", "viscoelastic"], tuple[float, floa
 # A modeling that lasts longer than this on the cores given (s) warns (modeling_time_check): an
 # hour.
 LONG_MODELING_S = 3_600.0
+# The Time to model where the time step fails (check_shots): the runs would be unstable, their
+# modeling not tried.
+_UNTRIED_CHECK = Check(
+    name="Time to model",
+    found="Not measured: unstable runs are not tried.",
+    verdict="warns",
+    shot_indices=(),
+)
 # How many times faster the other meshing must run a run to be told (other_meshing_speedup).
 FASTER_MESHING_RATIO = 1.1
 # How far under POINTS_PER_WAVELENGTH a mesh still holds (relative): one made at exactly the
@@ -134,9 +142,10 @@ def check_shots(
     `timed` and the time step holds, the runs prepared as it prepares them (their waves'
     `frame_count` frames where given), then their modeling tried (runs.time_runs): its time, the
     meshing and the preparing its preparing_s, checked (modeling_time_check) with the other
-    meshing's speedup where it warns. `on_progress(done, total)` told over the meshes (the trials
-    yet to come counted at their most, MAX_TRIAL_COUNT, where timed), then the trials. `stop`, once
-    set, ends it: Stopped. ValueError for fewer than one core, before any meshing."""
+    meshing's speedup where it warns; where the time step fails, a Time to model saying it is not
+    measured (the runs would be unstable). `on_progress(done, total)` told over the meshes (the
+    trials yet to come counted at their most, MAX_TRIAL_COUNT, where timed), then the trials.
+    `stop`, once set, ends it: Stopped. ValueError for fewer than one core, before any meshing."""
     check_cores(workers)
     plans, run_rows = shot_runs(
         ground,
@@ -156,9 +165,11 @@ def check_shots(
     meshed = meshed_runs(plans, run_rows, wavelet, settings, workers, meshing, stop)
     meshing_s = time.perf_counter() - started_s
     checks = runs_checks(meshed, wavelet, settings)
-    time_step = checks[2]
-    if not timed or time_step.verdict == "fails":  # unstable runs are not modeled
+    _resolution, _shapes, time_step, _edges = checks
+    if not timed:
         return ProfileCheck(checks=checks, modeling_time=None)
+    if time_step.verdict == "fails":  # unstable runs are not modeled
+        return ProfileCheck(checks=(*checks, _UNTRIED_CHECK), modeling_time=None)
     started_s = time.perf_counter()
     frames = None if frame_count is None else Frames(frame_count=frame_count, quantity=quantity)
     runs = [
@@ -176,7 +187,7 @@ def check_shots(
 
     tried = time_runs(runs, workers, trying, stop)
     modeling = modeling_time(
-        tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s
+        tried.cores, tried.run_count, tried.kept_count, tried.rounds, preparing_s, mpi=tried.mpi
     )
     speedup = (
         other_meshing_speedup(
@@ -217,9 +228,17 @@ def runs_checks(
 def modeling_time_check(modeling: ModelingTime, speedup: tuple[Meshing, float] | None) -> Check:
     """The Time to model check of `modeling` (check_shots'): how long it lasts on its cores, warning
     past LONG_MODELING_S, with `speedup` (other_meshing_speedup's) where it warns; the runs already
-    modeled (kept) counted apart."""
+    modeled (kept) counted apart; in more detail, how its runs share the cores (_rounds_text) and
+    how long their meshing took."""
+    meshing = f"Meshing took {_duration_text(modeling.preparing_s)}."
     if modeling.run_count == 0:
-        return _check("Time to model", "Nothing to run: every shot is already modeled.", ())
+        return Check(
+            name="Time to model",
+            found="Nothing to run: every shot is already modeled.",
+            details=meshing,
+            verdict="holds",
+            shot_indices=(),
+        )
     long = modeling.duration_s > LONG_MODELING_S
     cores = "one core" if modeling.cores == 1 else f"{modeling.cores} cores"
     found = f"About {_duration_text(modeling.duration_s)} on {cores}."
@@ -234,8 +253,13 @@ def modeling_time_check(modeling: ModelingTime, speedup: tuple[Meshing, float] |
             f" {modeling.kept_count} of {modeling.run_count + modeling.kept_count} runs are "
             "already modeled, so the time covers only the rest."
         )
+    shared = _rounds_text(modeling)
     return Check(
-        name="Time to model", found=found, verdict="warns" if long else "holds", shot_indices=()
+        name="Time to model",
+        found=found,
+        details=f"{shared[0].upper()}{shared[1:]}. {meshing}",
+        verdict="warns" if long else "holds",
+        shot_indices=(),
     )
 
 
@@ -468,6 +492,31 @@ def _pml_thickness_m(mesh: Mesh) -> tuple[float, float]:
         beside_m.append(float(left_m.max() - r_m.min()))
     below_m = corners_m[np.isin(region, (2, 3))][..., 1]
     return min(beside_m), float(below_m.max() - z_m.min())
+
+
+def _rounds_text(modeling: ModelingTime) -> str:
+    """How `modeling`'s runs share the cores, in words: each round, its runs a core each or split
+    over the cores (the last ones, after the others), round after round; without Open MPI, a core
+    each, a run not split."""
+    if not modeling.mpi:
+        return "one core per run, because Open MPI is missing and a run cannot be split"
+    said: list[str] = []
+    for index, tried in enumerate(modeling.rounds):
+        at_once = len(tried.processes)
+        if all(processes == 1 for processes in tried.processes):
+            said.append(f"{_runs_text(at_once)} at a time, one core each")
+        else:
+            last = "the last " if 0 < index == len(modeling.rounds) - 1 else ""
+            said.append(
+                f"{last}{_runs_text(at_once * tried.round_count)} split over the "
+                f"{sum(tried.processes)} cores"
+            )
+    return ", then ".join(said)
+
+
+def _runs_text(count: int) -> str:
+    """`count` runs, in words."""
+    return "1 run" if count == 1 else f"{count} runs"
 
 
 def _duration_text(duration_s: float) -> str:
