@@ -309,7 +309,7 @@ def plot_velocity_models(
     show_spread: bool = False,
 ) -> Figure:
     """
-    Plot one or more named Vs columns (depth on the y-axis, inverted).
+    Plot one or more named Vs profiles (depth on the y-axis, inverted).
 
     velocity_models maps a label (e.g. "Best", "Median", "Ensemble") to the
     column to draw with that label, or a single VelocityModel; with `show_spread`, each

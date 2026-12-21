@@ -688,7 +688,7 @@ def plot_inversion_window(
     column_axes.set_ylim(bottom_depth_m, 0)
     column_axes.set_xlabel("Vs [m/s]", fontsize=TEXT_SIZE_PT)
     column_axes.set_ylabel("Depth [m]", fontsize=TEXT_SIZE_PT)
-    column_axes.set_title("Vs column", fontsize=TITLE_SIZE_PT, loc="left")
+    column_axes.set_title("Vs profile", fontsize=TITLE_SIZE_PT, loc="left")
     uncertainty_axes.set_xlabel("Uncertainty [%]", fontsize=TEXT_SIZE_PT)
     uncertainty_axes.set_xlim(0, max(10.0, float(np.nanmax(100 * uncertainties)) * 1.08))
     uncertainty_axes.tick_params(labelleft=False)
