@@ -432,13 +432,15 @@ def refined_peaks(
 
 
 def replace_outliers(velocities_m_per_s: np.ndarray) -> np.ndarray:
-    """Picked `velocities_m_per_s` (in frequency order), each point far from the median of its 5
-    neighbours (beyond 2.5 times the median distance, and 1 % of its velocity) replaced by that
-    median: a stray column comes back to its ridge, and a step onto another ridge stays a step,
-    where the others' interpolation would draw a ramp across it."""
+    """Picked `velocities_m_per_s` (in frequency order), each point standing apart from both its
+    neighbours (beyond 2.5 times the median distance, and 1 % of its velocity, from the median of
+    itself and them) given that median, its nearer neighbour's velocity: a lone stray column comes
+    back to its ridge, where the others' interpolation would draw a spike; two columns side by
+    side stay as picked, a bump of the ridge or a step onto another ridge (the user's choice,
+    2026-12-22: a wider median turned a ridge's bump two columns wide upside down)."""
     velocities_m_per_s = velocities_m_per_s.copy()  # its outliers replaced in place
     # The ends padded with their own values: zeros would make them outliers.
-    medians = median_filter(velocities_m_per_s, size=5, mode="nearest")
+    medians = median_filter(velocities_m_per_s, size=3, mode="nearest")
     residual = np.abs(velocities_m_per_s - medians) / medians
     # On a monotonic stretch each point is its neighbours' median: with more than half the curve
     # such, the median distance is 0, and without a floor any point off it would be an outlier.

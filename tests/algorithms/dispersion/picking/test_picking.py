@@ -7,7 +7,11 @@ from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.picking.box import pick_box
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
-from sigpipe.algorithms.dispersion.picking.peaks import resample_runs, resample_wavelength
+from sigpipe.algorithms.dispersion.picking.peaks import (
+    replace_outliers,
+    resample_runs,
+    resample_wavelength,
+)
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
 from sigpipe.algorithms.dispersion.resolution import (
     longest_reached_wavelength,
@@ -171,6 +175,22 @@ def test_the_curve_ends_are_not_flattened(image: DispersionImage) -> None:
     (curve,) = picked.curves
     # Zero-padded, the median filter would take the two lowest frequencies for outliers.
     assert abs(float(curve.velocities_m_per_s[0]) - TRUE_VELOCITIES_M_PER_S[0]) < 20.0
+
+
+def test_a_lone_spike_is_put_back_and_a_run_of_two_columns_kept_as_picked() -> None:
+    # Picks falling with frequency, a column apart, as synthetic xmid 74 m's from 14 to 22 Hz: the
+    # ridge turns up for two columns (a bump), then a lone column stands far above its neighbours
+    # (a stray peak), then two columns side by side above theirs (a step onto another ridge).
+    bump = [224.0, 219.6, 209.0, 208.0, 216.0, 216.0, 207.0, 197.4, 191.0]
+    spike = [186.9, 186.0, 230.0, 185.0, 184.0]
+    step = [183.0, 182.0, 214.0, 214.0, 181.0, 180.0]
+
+    picked = replace_outliers(np.array(bump + spike + step))
+
+    # The bump and the step as picked; the spike given its nearer neighbour's velocity.
+    np.testing.assert_array_equal(picked[: len(bump)], bump)
+    np.testing.assert_array_equal(picked[len(bump) + len(spike) :], step)
+    assert picked[len(bump) + 2] == 186.0
 
 
 # A steep branch and its knee, as a soft layer over a stiff one gives: 225 m/s at 4.7 Hz, 105 at

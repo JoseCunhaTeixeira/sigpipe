@@ -418,8 +418,10 @@ def test_a_pick_slowing_down_toward_its_lowest_frequencies_loses_that_end() -> N
 
 
 def test_a_long_gentle_slowing_at_the_low_end_is_not_followed() -> None:
-    # Below 6 Hz it slows 4 % an octave toward 0 Hz: the pick there, cut or held level (mode 0's
-    # lobe rises toward the low frequencies), never slows down below its velocity at 6 Hz.
+    # Below 6 Hz it slows 4 % an octave toward 0 Hz. The tracker cuts mode 0's track where it
+    # slows down more than max_low_fall below its fastest point above (the lobe rises toward the
+    # low frequencies): the pick, the image's peaks along what is kept, slows down less than that;
+    # without the cut it follows the slowing on down, below 2 Hz.
     top = float(mode_0(np.array(6.0)))
 
     def gentle(frequencies_hz: np.ndarray) -> np.ndarray:
@@ -433,10 +435,19 @@ def test_a_long_gentle_slowing_at_the_low_end_is_not_followed() -> None:
     (curve,) = _curves(image)
     (everything,) = _curves(image, Picking(max_low_fall=None))
 
-    low = curve.frequencies_hz < 6
-    at_6_m_per_s = curve.velocities_m_per_s[np.argmin(np.abs(curve.frequencies_hz - 6))]
-    assert (curve.velocities_m_per_s[low] >= 0.99 * at_6_m_per_s).all()
+    fall = Picking().max_low_fall
+    assert fall is not None
+    assert _slowing(curve) <= fall < _slowing(everything)
     assert everything.frequencies_hz.min() < 2
+    assert curve.frequencies_hz.min() > everything.frequencies_hz.min()
+
+
+def _slowing(curve: DispersionCurve) -> float:
+    """The most `curve` slows down toward low frequencies: each point's fraction below the
+    fastest of the points above it, the largest."""
+    velocities_m_per_s = curve.velocities_m_per_s[np.argsort(curve.frequencies_hz)]
+    fastest_m_per_s = np.maximum.accumulate(velocities_m_per_s[::-1])[::-1]
+    return float(np.max(1 - velocities_m_per_s / fastest_m_per_s))
 
 
 def test_a_low_end_slowing_down_more_than_a_bump_is_left_out() -> None:

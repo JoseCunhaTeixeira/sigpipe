@@ -1232,9 +1232,9 @@ def _longest_run(mask: np.ndarray) -> slice | None:
 def _picked(image: DispersionImage, span: slice, tracked: _Tracked) -> np.ndarray:
     """The velocities of `tracked`'s kept points, as a lasso drawn along its corridor picks them
     (pick_lasso): each the brightest peak of its column within the corridor (brightest_peaks;
-    where the column has none there, the tracked velocity), its outliers replaced by their
-    neighbours' median (replace_outliers): a peak standing apart from its neighbours' (noise, a
-    ridge too broad to place it) gives way to theirs.
+    where the column has none there, the tracked velocity), a lone peak standing apart from both
+    its neighbours (noise, a ridge too broad to place it) put back to the nearer one
+    (replace_outliers).
 
     The search finds which ridge to follow and where it holds; its smoothness, which keeps it on
     one ridge through noise, holds it off the crest where the ridge turns fast (a steep branch,
