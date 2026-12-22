@@ -51,18 +51,18 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
     """The curves of `image`'s modes, from mode 0 up; None when not even mode 0 stands above the
     noise floor.
 
-    Mode 0 is picked along the image's ridges as chains of its peaks (_chained); with a guide,
+    Mode 0 is tracked along the image's ridges as chains of its peaks (_chained); with a guide,
     along the guide's corridor. Each higher mode is searched above the corridor of the one below
-    it, then its pick goes on past its run's ends as far as its ridge does, its kept points picked
-    as a lasso drawn along its corridor picks them. Each curve is resampled over wavelength, each
-    point `wavelength_step_fraction` longer than the one before (finer where it would keep fewer
-    than `min_point_count`), its points as picked kept with it (curve_from_picks). The search
-    stops at the first mode with fewer than
-    `min_point_count` kept points, or whose kept points have a median coherence under
-    `min_mode_ratio` times the noise floor. With a lasso
-    (`lasso_vertices`), mode 0 is picked inside it as pick_lasso picks (none when it holds fewer
-    than 2 peaks), each higher mode searched above it. ValueError for an image of group
-    velocities (check_phase_image).
+    it, then its pick goes on past its run's ends as far as its ridge does. Every mode's kept
+    points are picked as a lasso drawn along its corridor picks them, each its column's brightest
+    peak there: the curve follows the image's own peaks, as a hand lasso's does. Each curve is
+    resampled over wavelength, each point `wavelength_step_fraction` longer than the one before
+    (finer where it would keep fewer than `min_point_count`), its points as picked kept with it
+    (curve_from_picks). The search stops at the first mode with fewer than `min_point_count` kept
+    points, or whose kept points have a median coherence under `min_mode_ratio` times the noise
+    floor. With a lasso (`lasso_vertices`), mode 0 is picked inside it as pick_lasso picks (none
+    when it holds fewer than 2 peaks), each higher mode searched above it. ValueError for an image
+    of group velocities (check_phase_image).
     """
     check_phase_image(image)
     frequencies_hz = image.frequencies_hz
@@ -140,22 +140,14 @@ def pick_modes(image: DispersionImage, picking: Picking = Picking()) -> Dispersi
         if tracked is None:
             break
 
-        # The kept points: a chain's (mode 0's), or as a lasso along the ridge the search
-        # tracked picks them.
+        # The kept points, as a lasso drawn along the ridge the search tracked picks them.
         curve = _curve(
             image,
             frequencies_hz[span][tracked.kept],
-            (
-                _picked(image, span, tracked)
-                if tracked.peak_velocities_m_per_s is None
-                else tracked.peak_velocities_m_per_s
-            ),
+            _picked(image, span, tracked),
             number,
             picking.wavelength_step_fraction,
             picking.min_point_count,
-            # A chain's peaks are the ridge's, column by column; a lasso's along its corridor
-            # are smoothed, as a hand lasso's.
-            smooth=tracked.peak_velocities_m_per_s is None,
         )
         if curve is not None:
             curves.append(curve)
@@ -178,8 +170,6 @@ class _Tracked(Model):
     coherence: Array
     ratio: Array  # the coherence over the noise floor
     kept: Annotated[Array, array_schema(1, "boolean")]
-    # The kept points' velocities, where they are a chain's (mode 0's): the track's otherwise.
-    peak_velocities_m_per_s: Array | None = None
 
 
 def _searched(
@@ -462,12 +452,13 @@ def _chained(
     the image holds, from the low frequencies up, never rising far, a ridge starting far above
     where a ridge of mode 0's ends left out as a higher mode's unless it comes down steeply (a
     vertical blob's flank, mode 0 going on after it): mode 0 is the slowest mode and slows down
-    with frequency. Its velocities the medians of the chain's peaks over their neighbours (more
-    of them where the window resolves the ridge less), the low end cut where it slows down beyond
-    the window's length, a rise onto a faster ridge left out, made to fall with frequency where
-    the wavelength is longer than the window (a lobe's scatter), averaged; its points kept as the
-    tracker keeps them (above the noise floor, near the mode's typical coherence, where the
-    window resolves a velocity), in runs of min_point_count. None when no ridge is a mode's."""
+    with frequency. Its track the medians of the chain's peaks over their neighbours (more of them
+    where the window resolves the ridge less), the low end cut where it slows down beyond the
+    window's length, a rise onto a faster ridge left out, made to fall with frequency where the
+    wavelength is longer than the window (a lobe's scatter), averaged: its corridor drawn along
+    it, where pick_modes picks its points (_picked); its points kept as the tracker keeps them
+    (above the noise floor, near the mode's typical coherence, where the window resolves a
+    velocity), in runs of min_point_count. None when no ridge is a mode's."""
     frequencies_hz = image.frequencies_hz.astype(float)[span]
     velocities_m_per_s = image.velocities_m_per_s.astype(float)
     acquisition = known_acquisition(image.acquisition)
@@ -734,7 +725,6 @@ def _chained(
         coherence=coherence,
         ratio=ratio,
         kept=kept,
-        peak_velocities_m_per_s=path_m_per_s[kept],
     )
     return _mode(tracked, picking, frequencies_hz)
 
@@ -1316,14 +1306,12 @@ def _curve(
     number: int,
     step_fraction: float,
     min_point_count: int,
-    *,
-    smooth: bool,
 ) -> DispersionCurve | None:
-    """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks,
-    smoothed where `smooth`): labelled mode <n>, resampled over wavelength, each point
-    `step_fraction` longer than the one before (finer where it would keep fewer than
-    `min_point_count`), along the curve where its wavelength turns back."""
+    """The kept points as a sigpipe curve, like a box's or a lasso's picks (curve_from_picks):
+    labelled mode <n>, resampled over wavelength, each point `step_fraction` longer than the one
+    before (finer where it would keep fewer than `min_point_count`), along the curve where its
+    wavelength turns back."""
     if frequencies_hz.size < 2:
         return None
-    curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number, smooth=smooth)
+    curve = curve_from_picks(image, frequencies_hz, velocities_m_per_s, number)
     return resample_wavelength(curve, step_fraction=step_fraction, min_point_count=min_point_count)

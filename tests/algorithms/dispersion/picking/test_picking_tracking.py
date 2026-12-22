@@ -278,12 +278,12 @@ def test_mode_0_goes_on_past_a_gap_in_its_ridge() -> None:
 def test_mode_0_as_picked_is_its_kept_points_on_the_images_rows() -> None:
     # Across 6 silent hertz, the curve interpolates over wavelength; as picked (kept with the
     # curve), mode 0 is the points the tracker kept, each on its row of the image, none in the
-    # gap. Resampled as pick_modes resamples, they are its curve.
+    # gap. Made a curve and resampled as pick_modes makes every mode's, they are its curve.
     image = _shot([(mode_0, _silent(30.0, 36.0))], noise=0.3)
     (curve,) = _curves(image)
     assert curve.picked_frequencies_hz is not None and curve.picked_velocities_m_per_s is not None
     points = curve_from_picks(
-        image, curve.picked_frequencies_hz, curve.picked_velocities_m_per_s, 0, smooth=False
+        image, curve.picked_frequencies_hz, curve.picked_velocities_m_per_s, 0
     )
 
     assert np.isin(points.frequencies_hz, image.frequencies_hz).all()
