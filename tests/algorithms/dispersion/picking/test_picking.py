@@ -6,6 +6,7 @@ from data_folder import DATA
 from pydantic import ValidationError
 
 from sigpipe.algorithms.dispersion.picking.box import pick_box
+from sigpipe.algorithms.dispersion.picking.corridor import pick_corridor
 from sigpipe.algorithms.dispersion.picking.lasso import pick_lasso
 from sigpipe.algorithms.dispersion.picking.peaks import resample_runs, resample_wavelength
 from sigpipe.algorithms.dispersion.picking.tracking.modes import pick_modes
@@ -301,6 +302,55 @@ def test_the_trackers_lasso_picks_as_the_lasso_picker_none_where_its_edge_cuts_t
         curve.velocities_m_per_s,
         rtol=0.01,
     )
+
+
+def _track(
+    frequencies_hz: np.ndarray, velocities_m_per_s: np.ndarray, mode: int
+) -> DispersionCurve:
+    """A curve as a picker gives it, its points its picks."""
+    return DispersionCurve(
+        frequencies_hz=frequencies_hz,
+        velocities_m_per_s=velocities_m_per_s,
+        wave_type="rayleigh",
+        velocity_type="phase",
+        mode=mode,
+        acquisition=None,
+        position=None,
+        picked_frequencies_hz=frequencies_hz,
+        picked_velocities_m_per_s=velocities_m_per_s,
+    )
+
+
+# The knee's columns from 4.8 to 16 Hz, the lasso's band above.
+KNEE_BAND_HZ = KNEE_FREQUENCIES_HZ[
+    (KNEE_FREQUENCIES_HZ > 4.75) & (KNEE_FREQUENCIES_HZ < 16.05)
+].astype(float)
+
+
+def test_a_corridor_picks_the_image_s_peaks_along_a_curve_off_their_crest(
+    steep: DispersionImage,
+) -> None:
+    # A track 8 % above the knee's crest, as a smoothed curve runs off it: within 20 % of the
+    # track, each column's peak, the crest, as a lasso drawn along it picks; its mode the track's.
+    track = _track(KNEE_BAND_HZ, 1.08 * knee(KNEE_BAND_HZ), mode=1)
+
+    picked = pick_corridor(steep, track, 0.2)
+
+    assert picked.mode == 1
+    frequencies_hz, velocities_m_per_s = _mode_0(picked)
+    assert frequencies_hz.min() < 5.0 and frequencies_hz.max() > 13.5
+    np.testing.assert_allclose(velocities_m_per_s, knee(frequencies_hz), rtol=0.01)
+
+
+def test_a_corridor_holds_the_peaks_within_its_half_width_alone(steep: DispersionImage) -> None:
+    # The track 30 % above the crest: 20 % of it stays above the crest, where each column only
+    # falls, and holds no peak; 35 % reaches it.
+    track = _track(KNEE_BAND_HZ, 1.3 * knee(KNEE_BAND_HZ), mode=0)
+
+    with pytest.raises(ValueError, match="peaks inside"):
+        pick_corridor(steep, track, 0.2)
+    _, velocities_m_per_s = _mode_0(pick_corridor(steep, track, 0.35))
+    assert velocities_m_per_s.size > 0
 
 
 def test_a_lasso_or_a_guide_not_both() -> None:
